@@ -44,7 +44,7 @@ Legenda:
 | Makro-widget | ✅ | najbliższe wydarzenia ★★★, odświeżanie |
 | Alarm mentora | ✅ | na podstawie ostatnich transakcji |
 | Krzywa kapitału 30 dni | ✅ | zrealizowane zdarzenia PnL według czasu partiala/zamknięcia, nie tylko dnia wejścia |
-| Saldo portfela i lista kont | ✅ | osobno suma ręcznych sald bieżących i kapitał obliczony = kapitał startowy + zrealizowane PnL (w tym partiale) + wpłaty − wypłaty; ręczne saldo i jego % od startu tylko przy kompletnych danych; puste wartości pozostają puste; rozwinięcie pokazuje konta |
+| Saldo portfela i lista kont | ✅ | osobno suma ręcznych sald bieżących i kapitał obliczony = kapitał startowy + zrealizowane PnL (w tym partiale) + wpłaty − wypłaty; ręczne saldo i jego % od startu tylko przy kompletnych danych; puste wartości pozostają puste; rozwinięcie pokazuje konta; „Ryzyko użyte” używa dodatniego ręcznego salda jako mianownika, a bez niego pozostaje puste |
 | Szybkie przejście do statystyk | ✅ | |
 
 ---
@@ -67,6 +67,7 @@ Legenda:
 | Dziś/Wczoraj/Globalnie/Historia | ✅ | „Globalnie” przechowuje scenariusze długoterminowe bez przypisania do dnia; trwały zapis i powrót po przeładowaniu |
 | Kafelki planów globalnych | ✅ | siatka planów w zakładce „Globalnie” z podglądem rynku, kierunku, poziomów i statusu; kliknięcie otwiera plan w edytorze |
 | Podsumowanie realizacji dnia | ✅ | zatwierdzone plany można oznaczyć jako zrealizowane/niezrealizowane lub wyczyścić oznaczenie; licznik daty pokazuje oba statusy i plany do podsumowania, bez szkiców i planów globalnych |
+| Kosz i przywracanie planu | ✅ | zapisany plan można odwracalnie przenieść do `state.trash` i przywrócić; działa dla planów dziennych i globalnych, a konflikt ID nie usuwa kopii z kosza |
 | Trzymanie się planu | ✅ | 5 dni wstecz |
 
 ---
@@ -125,7 +126,7 @@ Import XLS/XLSX nie jest czytany — zapisz jako CSV (komunikat w UI).
 | Cena instrumentu live | ✅ | `GET /api/quotes?symbols=…`, Yahoo Finance, odświeżanie co 60 s; brak notowań = `—`, bez wartości demo |
 | Long/Short | ✅ | walidacja SL/TP |
 | Szybkie kwoty | ✅ | saldo, dźwignia, ryzyko |
-| Portfel i MM z planu | ✅ | wybór konta ustawia saldo, dźwignię i `settings.maxRisk`; wartości można zmienić ręcznie, wybór zapisany w `state.calc` |
+| Portfel i MM z planu | ✅ | wybór konta wiąże saldo kalkulatora z ręcznym `account.balance` i aktualizuje je po zmianie konta; brak salda nie przechodzi na kapitał startowy, a ręczna edycja `#cBal` odłącza powiązanie; dźwignia i `settings.maxRisk` są ustawiane z konta/ustawień; wybór oraz tryb salda zapisują się w `state.calc` |
 | Auto SL/TP z wybranym R:R | ✅ | 1:1, 1:1,2, 1:1,5, 1:2, 1:3, 1:5 lub własna wartość; ręcznie wpisana cena wejścia jest zachowywana, a SL/TP liczone są od niej; przy pustym wejściu używana jest cena live; kierunek Long/Short |
 | Tryb odwrotny — wielkość pozycji | ✅ | limit straty = saldo × ryzyko; entry i SL wyznaczają ilość bazową (krypto) albo loty (FX/indeksy) oraz notional/depozyt; loty i wartość pipsa/punktu trzeba zweryfikować ze specyfikacją brokera |
 | Uśrednianie wejść | ✅ | wiele cen z procentowym podziałem kapitału, ważona średnia i przycisk ustawienia jej jako ceny wejścia |
@@ -141,7 +142,7 @@ Wyniki kalkulatora nie są zapisywane jako transakcja — to narzędzie pomocnic
 
 | Funkcja | Stan | Opis |
 |---|---|---|
-| Zakres ogólnych statystyk 7/30/90 dni/wszystko | ✅ | niezależny od zakresu kalendarza PnL |
+| Zakres ogólnych statystyk 7/30/90 dni/wszystko | ✅ | filtrowanie po datach realizacji, z włączoną granicą `dzisiaj − (N−1)`; niezależne od zakresu kalendarza PnL |
 | Wynik, skuteczność, PF, expectancy | ✅ | z transakcji; przy 0 transakcji „—”, bez dzielenia przez zero |
 | Wynik transakcji równy 0 | ✅ | break-even; nie jest klasyfikowany jako zysk ani strata |
 | Max obsunięcie | ✅ | z krzywej kapitału |

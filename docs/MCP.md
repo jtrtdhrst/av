@@ -86,11 +86,11 @@ produkcyjną. Allowlista służy wyłącznie do pilotażu.
 | podatki i kalkulator | `get_tax_summary`, `get_calculator_result` |
 | propozycje | `list_pending_proposals`, `get_proposal_status` |
 
-`get_day_plan` przyjmuje `date` oraz opcjonalne `market` i `planId`. Odpowiedź zawiera `plans` ze wszystkimi planami danej daty oraz `plan` wybrany jednoznacznie po filtrach; każdy rekord ma stabilne `id` i wyliczone `status` (`draft`/`approved`). Jeśli filtry nie wskazują dokładnie jednego planu, `plan` ma wartość `null`.
+`get_day_plan` przyjmuje `date` oraz opcjonalne `market` i `planId`. Dla planów globalnych podaj dokładny literal `date: "global"`; jest on obsługiwany wyłącznie w narzędziach planu, nie w ogólnych zakresach dat. Odpowiedź zawiera `plans` ze wszystkimi planami danej daty oraz `plan` wybrany jednoznacznie po filtrach; każdy rekord ma stabilne `id` i wyliczone `status` (`draft`/`approved`). Jeśli filtry nie wskazują dokładnie jednego planu, `plan` ma wartość `null`.
 
 Poziomy w `levels` są zwracane z polami `type`, `price`, `value` i `note`. Przy zapisie można podać cenę jako `price` lub zgodnościowo jako `value`; odpowiedź udostępnia znormalizowaną cenę w obu polach, zachowując typ i notatkę. Kanoniczny typ płynności to `Liquidity` (etykieta UI: „Płynność”); historyczne `Płynność` jest akceptowane i normalizowane. Pozostałe typy to wsparcie, opór i POI.
 
-`get_day_plan_compliance` i `get_day_plan_context` przyjmują opcjonalne `planId` i `market`; selektory działają dla pojedynczego `date`, a zgodność także dla zakresu `from`/`to`. Różnice formatowania rynku (np. `BTCUSDT` i `BTC/USDT`) są normalizowane. Niepasujący filtr zgodności zwraca pusty wynik, nie zgodność wszystkich transakcji bez planu. Przy niejednoznacznym wyborze planu `get_day_plan_context` zwraca `plan: null` oraz pełną listę `plans`. `get_dashboard` zachowuje pole `plan` dla zgodności wstecznej (wypełnione wyłącznie przy dokładnie jednym planie) i dodaje `plans`. `get_trade_journal_context` również zwraca `plans`; `compliance.planAmbiguous=true` oznacza, że transakcji nie da się jednoznacznie przypisać do jednego z wielu planów.
+`get_day_plan_compliance` i `get_day_plan_context` przyjmują opcjonalne `planId` i `market`; selektory działają dla pojedynczego `date`, a zgodność także dla zakresu `from`/`to`. Zakresy `from`/`to` nadal wymagają prawdziwych dat `YYYY-MM-DD`; `global` nie jest zakresem zgodności. Różnice formatowania rynku (np. `BTCUSDT` i `BTC/USDT`) są normalizowane. Niepasujący filtr zgodności zwraca pusty wynik, nie zgodność wszystkich transakcji bez planu. Przy niejednoznacznym wyborze planu `get_day_plan_context` zwraca `plan: null` oraz pełną listę `plans`. `get_dashboard` zachowuje pole `plan` dla zgodności wstecznej (wypełnione wyłącznie przy dokładnie jednym planie) i dodaje `plans`. `get_trade_journal_context` również zwraca `plans`; `compliance.planAmbiguous=true` oznacza, że transakcji nie da się jednoznacznie przypisać do jednego z wielu planów.
 
 `get_trade_journal_context.checklist.selectedPoints` zwraca zapisane wybory checklisty, gdy transakcja ma pole `checklistItems` (w tym wpisy UI zapisane z nową wersją). Starsze transakcje i rekordy utworzone przez MCP, które przechowują tylko liczby `checklist`/`checkTotal`, zwracają pustą listę `selectedPoints`; bez tego pola nie da się wiarygodnie odtworzyć, które konkretne punkty zaznaczono.
 
@@ -100,7 +100,7 @@ Zasady odczytu:
 - czas źródłowy UTC + ISO 8601, prezentacja w `Europe/Warsaw`,
 - `get_events` obsługuje `limit` i `offset`; `total`, `returnedCount` i `nextOffset`
   opisują stronicowanie po stabilnym sortowaniu czasu rozpoczęcia i ID,
-- zakresy dat `YYYY-MM-DD` obejmują cały dzień `Europe/Warsaw`; `from > to`
+- zakresy dat `YYYY-MM-DD` obejmują cały dzień `Europe/Warsaw`; wyjątkiem jest `date: "global"` wyłącznie dla narzędzi planu; `from > to`
   jest odrzucane,
 - screeny domyślnie zwracają metadane; obraz tylko po `includeImages=true` (domyślnie 1,
   maks. 2 obrazy, 200 KB na obraz i 400 KB łącznie),
@@ -124,8 +124,8 @@ zmiana stanu. Semantyczny no-op nie tworzy nowej rewizji ani audytu mutacji.
 | `update_trade_review` | `review.update` |
 | `create_setup` | `setup.create` |
 | `update_setup` | `setup.update` |
-| `create_day_plan` | `plan.create` (szkic, bez zatwierdzenia; może dodać kolejny plan dla tej samej daty) |
-| `update_day_plan` | `plan.update` (wybór przez `date` i `planId`, gdy data ma wiele planów) |
+| `create_day_plan` | `plan.create` (szkic, bez zatwierdzenia; może dodać kolejny plan dla tej samej daty lub plan globalny przez `date: "global"`) |
+| `update_day_plan` | `plan.update` (wybór przez `date` i `planId`, gdy data ma wiele planów; dla globalnego planu `date: "global"`) |
 | `create_checkin` | `checkin.create` (score z formuły panelu) |
 | `update_checkin` | `checkin.update` |
 | `add_trade_screenshot` | `screenshot.add` (PNG/JPEG/WebP data URL) |
@@ -133,7 +133,8 @@ zmiana stanu. Semantyczny no-op nie tworzy nowej rewizji ani audytu mutacji.
 ### 4.2. Operacje wysokiego ryzyka (bezpośrednie)
 
 Te operacje zapisują od razu, tak jak pozostałe. Usunięcia trafiają do kosza
-(`state.trash[]`), więc są odwracalne przez `restore_deleted_record`. Jeśli chcesz
+(`state.trash[]`), więc są odwracalne przez `restore_deleted_record`; dotyczy to
+również planów globalnych. Jeśli chcesz
 najpierw pokazać użytkownikowi diff bez zapisu, użyj `propose_change` z daną
 operacją — wtedy `approve_proposal` wykona ją po `confirmed: true`.
 
@@ -152,7 +153,7 @@ operacją — wtedy `approve_proposal` wykona ją po `confirmed: true`.
 | `delete_trade_screenshot` | `screenshot.delete` |
 | `restore_deleted_record` | `restore.record` |
 
-Plany dnia nie są unikalne per data: można utworzyć kilka niezależnych planów dla tego samego dnia, każdy z własnym ID, rynkiem, biasem i poziomami. `update_day_plan`, `approve_day_plan` i `delete_day_plan` przyjmują `planId`; można go pominąć tylko wtedy, gdy data wskazuje dokładnie jeden plan. Przy wielu planach brak `planId` zwraca `plan_id_required`; ID, które nadal nie rozstrzyga wyboru, zwraca `plan_id_ambiguous`. Poziomy (maks. 12) można odczytać i odesłać w tej samej postaci; `update_day_plan` bez zmian `levels` zachowuje dotychczasową listę.
+Plany dnia nie są unikalne per data: można utworzyć kilka niezależnych planów dla tego samego dnia, każdy z własnym ID, rynkiem, biasem i poziomami. `update_day_plan`, `approve_day_plan` i `delete_day_plan` przyjmują `planId`; można go pominąć tylko wtedy, gdy data wskazuje dokładnie jeden plan. Przy wielu planach brak `planId` zwraca `plan_id_required`; ID, które nadal nie rozstrzyga wyboru, zwraca `plan_id_ambiguous`. Plan globalny w `get_day_plan` i operacjach zapisu wskazuje się wyłącznie przez `date: "global"`; zakresy dat nadal wymagają `YYYY-MM-DD`. Stabilny cel propozycji `plan.create` ma postać `plan:<data>#<id>` dla planu dziennego albo `plan:global#<id>` dla globalnego; podgląd usunięcia planu globalnego także wskazuje `plan:global#<id>`. `restore_deleted_record` przywraca plan globalny z kosza i nie usuwa wpisu kosza przy konflikcie ID. Poziomy (maks. 12) można odczytać i odesłać w tej samej postaci; `update_day_plan` bez zmian `levels` zachowuje dotychczasową listę.
 
 ### 4.3. Propozycje i decyzje (3)
 
@@ -377,11 +378,11 @@ gh workflow run deploy-mcp.yml --repo miloszspyrka-code/av --ref main `
 
 | Test | Zakres |
 | --- | --- |
-| `php tests/mcp-write.test.php` | rejestr 30 operacji bezpośrednich, routing zgody, schematy 33 narzędzi, wiele planów, `planId`, wymagany SL, ścisła walidacja MAE/MFE, blokada `r` dla importów i round-trip poziomów |
+| `php tests/mcp-write.test.php` | rejestr 30 operacji bezpośrednich, routing zgody, schematy 33 narzędzi, wiele planów, `planId`, przygotowany target `plan:global#<id>` i ścisła domena dat, wymagany SL, ścisła walidacja MAE/MFE, blokada `r` dla importów i round-trip poziomów |
 | `php tests/mcp-tools.test.php` | statusy i selektory planów, dokładne dopasowanie rynku bez kolizji prefiksów, puste metryki API jako `null`, filtry kont i analityka |
-| `php tests/mcp.test.php` | propozycje i kod jednorazowy, wymagany SL, idempotencja decyzji, konflikt rewizji, zgodność ID `plan.create` z targetem, ochrona danych giełdowych, `target_missing`, izolacja i audyt |
+| `php tests/mcp.test.php` | propozycje i kod jednorazowy, wymagany SL, idempotencja decyzji, konflikt rewizji, zgodność ID `plan.create` z targetem, specjalistyczna propozycja planu globalnego oraz globalny CRUD, kosz, restore i konflikt ID, ochrona danych giełdowych, `target_missing`, izolacja i audyt |
 | `node tests/mcp.e2e.mjs` | OAuth, 79 narzędzi, gdy zapisy włączone, w przeciwnym razie 46 odczytu; cykl create → update → close → delete → restore, idempotencja, revision, `confirmed`, pilot |
-| `node tests/mcp-tools.e2e.mjs` | JSON-RPC: health-only consent, pełne cykle 33 narzędzi, selektory `planId`/`market`, MAE/MFE, pominięte vs jawne `null` przy zamknięciu, semantyczny no-op bez zmiany rewizji, propozycje z kontrolą rewizji replay, kosz i workflow analityczne; odizolowane fixture'y i paginacja |
+| `node tests/mcp-tools.e2e.mjs` | JSON-RPC: health-only consent, pełne cykle 33 narzędzi, selektory `planId`/`market`, ogólna propozycja utworzenia planu globalnego oraz bezpośrednie create/read/delete/restore, ścisłe daty historii/kontekstu/zgodności, MAE/MFE, pominięte vs jawne `null` przy zamknięciu, semantyczny no-op bez zmiany rewizji, propozycje z kontrolą rewizji replay, kosz i workflow analityczne; odizolowane fixture'y i paginacja |
 | `node tests/deploy-mcp-guard.test.mjs` | odmowa niepełnego/niezaweryfikowanego SHA, PR/dispatch-only, złej gałęzi lub błędnego repo; wymóg checkoutu zatwierdzonego SHA i health provenance |
 | `node tests/mcp-login.e2e.mjs` | logowanie i panel MCP |
 

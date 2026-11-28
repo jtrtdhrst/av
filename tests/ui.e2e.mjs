@@ -768,6 +768,110 @@ try {
   await page.selectOption('#planMarketSelect', 'ETH');
   await page.waitForTimeout(200);
 
+  // plan: kosz, konflikt ID i przywracanie (mobile viewport)
+  await page.setViewportSize({ width: 390, height: 844 });
+  const globalPlanId = await page.evaluate((why) =>
+    AV.plansForDate(AV.state, 'global').find((plan) => plan.why === why)?.id || '', globalWhy);
+  await page.selectOption('#planSelect', firstPlanId);
+  await page.waitForFunction((id) => AV.planId === id, firstPlanId);
+  const deletePlanVisibleMobile = await page.locator('#deletePlan').isVisible();
+  await page.click('#deletePlan');
+  await page.waitForSelector('#gModal.on');
+  const latestDraftWhy = 'E2E latest unsaved plan draft';
+  await page.fill('#planWhy', latestDraftWhy);
+  await page.click('#gConfirmOk');
+  await page.waitForFunction(async (id) => {
+    const response = await fetch('/api/state', { cache: 'no-store' });
+    if (!response.ok) return false;
+    const data = await response.json();
+    const plans = Object.values(data.state?.plans || {}).flatMap((plan) => Array.isArray(plan) ? plan : [plan]);
+    return !plans.some((plan) => plan?.id === id) &&
+      (data.state?.trash || []).some((item) => item.kind === 'plan' && item.record?.id === id);
+  }, firstPlanId, { timeout: 15000 });
+  const dailyPlanTrash = await page.evaluate(async (id) => {
+    const data = await (await fetch('/api/state', { cache: 'no-store' })).json();
+    return (data.state?.trash || []).find((item) => item.kind === 'plan' && item.record?.id === id) || null;
+  }, firstPlanId);
+  log('plan: kosz zachowuje ostatni niezapisany tekst',
+    dailyPlanTrash?.record?.why === latestDraftWhy,
+    JSON.stringify({ expected: latestDraftWhy, actual: dailyPlanTrash?.record?.why }));
+  const dailyTrashButton = page.locator(`#planTrash [data-plan-restore="${dailyPlanTrash?.id || ''}"]`);
+  await page.evaluate((id) => {
+    AV.state.plans['global#e2e-conflict-' + id] = {
+      id, date: 'global', market: 'BTC', markets: ['BTC'], bias: 'long', why: 'E2E konflikt ID'
+    };
+    AV.renderPlanTrash();
+  }, firstPlanId);
+  await dailyTrashButton.click();
+  const dailyConflictPreserved = await page.evaluate((id) => {
+    const item = AV.state.trash.find((record) => record.kind === 'plan' && record.record?.id === id);
+    return !!item && AV.planById(AV.state, id)?.why === 'E2E konflikt ID';
+  }, firstPlanId);
+  log('plan: konflikt ID nie usuwa wpisu z kosza', dailyConflictPreserved, firstPlanId);
+  await page.evaluate((id) => {
+    delete AV.state.plans['global#e2e-conflict-' + id];
+    AV.renderPlan();
+  }, firstPlanId);
+  await dailyTrashButton.click();
+  await page.waitForFunction(async (id) => {
+    const response = await fetch('/api/state', { cache: 'no-store' });
+    if (!response.ok) return false;
+    const data = await response.json();
+    const plans = Object.values(data.state?.plans || {}).flatMap((plan) => Array.isArray(plan) ? plan : [plan]);
+    return plans.some((plan) => plan?.id === id) &&
+      !(data.state?.trash || []).some((item) => item.kind === 'plan' && item.record?.id === id);
+  }, firstPlanId, { timeout: 15000 });
+  log('plan: daily trash można przywrócić na mobile', deletePlanVisibleMobile && !!dailyPlanTrash?.id, JSON.stringify({ id: firstPlanId, mobile: deletePlanVisibleMobile }));
+
+  await page.click('#planSeg button[data-day="global"]');
+  await page.selectOption('#planSelect', globalPlanId);
+  await page.waitForFunction((id) => AV.planId === id, globalPlanId);
+  await page.click('#deletePlan');
+  await page.waitForSelector('#gModal.on');
+  await page.click('#gConfirmOk');
+  await page.waitForFunction(async (id) => {
+    const response = await fetch('/api/state', { cache: 'no-store' });
+    if (!response.ok) return false;
+    const data = await response.json();
+    const plans = Object.values(data.state?.plans || {}).flatMap((plan) => Array.isArray(plan) ? plan : [plan]);
+    return !plans.some((plan) => plan?.id === id) &&
+      (data.state?.trash || []).some((item) => item.kind === 'plan' && item.record?.id === id && item.record?.date === 'global');
+  }, globalPlanId, { timeout: 15000 });
+  const globalTrashId = await page.evaluate(async (id) => {
+    const data = await (await fetch('/api/state', { cache: 'no-store' })).json();
+    return (data.state?.trash || []).find((item) => item.kind === 'plan' && item.record?.id === id)?.id || '';
+  }, globalPlanId);
+  const globalTrashButton = page.locator(`#planTrash [data-plan-restore="${globalTrashId}"]`);
+  await globalTrashButton.click();
+  await page.waitForFunction(async (id) => {
+    const response = await fetch('/api/state', { cache: 'no-store' });
+    if (!response.ok) return false;
+    const data = await response.json();
+    return (data.state?.plans?.global?.id === id || Object.values(data.state?.plans || {}).some((plan) =>
+      (Array.isArray(plan) ? plan : [plan]).some((item) => item?.id === id))) &&
+      !(data.state?.trash || []).some((item) => item.kind === 'plan' && item.record?.id === id);
+  }, globalPlanId, { timeout: 15000 });
+  log('plan: global trash można przywrócić', !!globalPlanId && !!globalTrashId, JSON.stringify({ globalPlanId, globalTrashId }));
+  const mobileVisibility = async (view, selectors) => {
+    await page.evaluate((viewId) => AV.showView(viewId), view);
+    return page.evaluate((items) => items.map((selector) => {
+      const element = document.querySelector(selector);
+      const style = element && getComputedStyle(element);
+      const rect = element?.getBoundingClientRect();
+      const noHorizontalOverflow = document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1;
+      return !!element && style.display !== 'none' && style.visibility !== 'hidden' &&
+        rect.width > 0 && rect.height > 0 && rect.left >= 0 && rect.right <= window.innerWidth + 1 &&
+        noHorizontalOverflow;
+    }), selectors);
+  };
+  const mobileDashboard = await mobileVisibility('dash', ['#dayRisk']);
+  const mobileCalculator = await mobileVisibility('kalk', ['#cPortfolio', '#cBal', '#cSize', '#rMain']);
+  const mobileStatistics = await mobileVisibility('stat', ['#statSeg', '#stResult']);
+  log('mobile: Daily Risk widoczne', mobileDashboard.every(Boolean), JSON.stringify(mobileDashboard));
+  log('mobile: kalkulator widoczny', mobileCalculator.every(Boolean), JSON.stringify(mobileCalculator));
+  log('mobile: zakres i wynik statystyk widoczne', mobileStatistics.every(Boolean), JSON.stringify(mobileStatistics));
+  await page.setViewportSize({ width: 1440, height: 1000 });
+
   // dziennik: filtry
   await page.click('.navg button[data-v="trans"]');
   await page.click('#fRes [data-f="win"]');
@@ -831,6 +935,112 @@ try {
   });
   log('kalkulator: portfel ustawia saldo i MM', calcPortfolio.bal === calcPortfolio.expected && calcPortfolio.risk === '1' && calcPortfolio.lev === '10' && calcPortfolio.mm.includes('1%') && calcPortfolio.account === 'acc1', JSON.stringify(calcPortfolio));
 
+  // kalkulator: saldo portfela jest linkowane, a ręczne saldo pozostaje override
+  const calcSyncSnapshot = await page.evaluate(() => ({
+    balance: AV.state.accounts.find((account) => account.id === 'acc1')?.balance ?? 0,
+    calc: { ...AV.calc },
+    fields: Object.fromEntries(['cBal', 'cLev', 'cRisk', 'cEn', 'cSl', 'cTp', 'cRRCustom']
+      .map((id) => [id, document.querySelector('#' + id)?.value ?? '']))
+  }));
+  const editAccountBalance = async (balance) => {
+    await page.click('.navg button[data-v="ust"]');
+    const field = page.locator('#ust [data-acc-balance="acc1"]');
+    await field.fill(String(balance));
+    await field.dispatchEvent('change');
+    await page.click('.navg button[data-v="kalk"]');
+    await page.waitForFunction((value) =>
+      AV.state.accounts.find((account) => account.id === 'acc1')?.balance === Number(value), balance);
+  };
+  const calcSyncChecks = {};
+  try {
+    await editAccountBalance(4321);
+    await page.waitForFunction(() => document.querySelector('#cBal')?.value === '4321');
+    await page.waitForFunction(async () => {
+      const response = await fetch('/api/state', { cache: 'no-store' });
+      if (!response.ok) return false;
+      const state = (await response.json()).state;
+      return state?.calc?.balanceLinked === true && Number(state.calc.bal) === 4321;
+    }, null, { timeout: 15000 });
+    calcSyncChecks.persistedLinked = true;
+    calcSyncChecks.linked = await page.evaluate(() =>
+      AV.calc.balanceLinked && AV.calc.accountId === 'acc1' && document.querySelector('#cBal').value === '4321');
+    await page.fill('#cBal', '777');
+    await page.waitForFunction(() => AV.calc.balanceLinked === false);
+    await page.waitForFunction(() => AV.state.calc?.balanceLinked === false && Number(AV.state.calc.bal) === 777);
+    calcSyncChecks.persistedOverride = await page.evaluate(async () => {
+      clearTimeout(AV._pushTimer);
+      const pushed = await AV.pushStateImmediate();
+      const response = await fetch('/api/state', { cache: 'no-store' });
+      if (!response.ok) return false;
+      const state = (await response.json()).state;
+      return pushed && state?.calc?.balanceLinked === false && Number(state.calc.bal) === 777;
+    });
+    await page.reload({ waitUntil: 'load' });
+    await page.waitForFunction(() => window.AV?.ready && AV.api.authenticated, null, { timeout: 15000 });
+    await page.evaluate(() => { AV.schedulePush = () => {}; });
+    await page.click('.navg button[data-v="kalk"]');
+    await page.waitForFunction(() => AV.calc.balanceLinked === false && document.querySelector('#cBal')?.value === '777');
+    calcSyncChecks.restoredOverride = true;
+    await editAccountBalance(5555);
+    calcSyncChecks.override = await page.evaluate(() =>
+      !AV.calc.balanceLinked && AV.state.accounts.find((account) => account.id === 'acc1').balance === 5555 &&
+      document.querySelector('#cBal').value === '777');
+    await page.selectOption('#cPortfolio', '');
+    await page.selectOption('#cPortfolio', 'acc1');
+    await editAccountBalance(0);
+    await page.waitForFunction(() => document.querySelector('#cBal')?.value === '0');
+    calcSyncChecks.zeroBalance = await page.evaluate(() =>
+      AV.calc.balanceLinked && document.querySelector('#cBal').value === '0' && AV.calc.accountId === 'acc1');
+    calcSyncChecks.missingBalance = await page.evaluate(() => {
+      const account = AV.state.accounts.find((row) => row.id === 'acc1');
+      account.balance = null;
+      AV.syncCalcAccountBalance('acc1');
+      return AV.calc.balanceLinked && document.querySelector('#cBal').value === '';
+    });
+    await editAccountBalance(0);
+    calcSyncChecks.legacySeedSaved = await page.evaluate(async () => {
+      const account = AV.state.accounts.find((row) => row.id === 'acc1');
+      AV.state.calc = { ...AV.state.calc, accountId: 'acc1', bal: String(account?.balance ?? '') };
+      delete AV.state.calc.balanceLinked;
+      clearTimeout(AV._pushTimer);
+      return AV.pushStateImmediate();
+    });
+    await page.reload({ waitUntil: 'load' });
+    await page.waitForFunction(() => window.AV?.ready && AV.api.authenticated, null, { timeout: 15000 });
+    await page.evaluate(() => { AV.schedulePush = () => {}; });
+    await page.click('.navg button[data-v="kalk"]');
+    await page.waitForFunction(() =>
+      AV.calc.balanceLinked === true && AV.calc.accountId === 'acc1' &&
+      document.querySelector('#cBal')?.value === '0');
+    calcSyncChecks.legacyRelinked = true;
+  } finally {
+    await editAccountBalance(calcSyncSnapshot.balance);
+    await page.evaluate(async ({ calc, fields }) => {
+      AV.calc = { ...calc };
+      document.querySelector('#cPortfolio').value = calc.accountId || '';
+      for (const [id, value] of Object.entries(fields)) {
+        const input = document.querySelector('#' + id);
+        if (input) input.value = value;
+      }
+      AV.saveCalcState();
+      AV.calcResult();
+      AV.calcTargets();
+      AV.renderCalcPortfolios();
+      clearTimeout(AV._pushTimer);
+      if (!(await AV.pushStateImmediate())) throw new Error('Nie zapisano przywróconego kalkulatora testowego');
+    }, calcSyncSnapshot);
+  }
+  log('kalkulator: linked saldo zapisuje się w stanie API', !!calcSyncChecks.persistedLinked, JSON.stringify(calcSyncChecks));
+  log('kalkulator: manual override przeżywa zapis i reload', !!calcSyncChecks.persistedOverride && !!calcSyncChecks.restoredOverride, JSON.stringify(calcSyncChecks));
+  log('kalkulator: linked saldo aktualizuje się po edycji portfela', !!calcSyncChecks.linked, JSON.stringify(calcSyncChecks));
+  log('kalkulator: ręczne saldo zachowuje override', !!calcSyncChecks.override, JSON.stringify(calcSyncChecks));
+  log('kalkulator: zero nie używa kapitału startowego', !!calcSyncChecks.zeroBalance, JSON.stringify(calcSyncChecks));
+  log('kalkulator: brak salda pozostaje pusty bez kapitału startowego',
+    !!calcSyncChecks.missingBalance, JSON.stringify(calcSyncChecks));
+  log('kalkulator: legacy state bez flagi odtwarza zgodny link',
+    !!calcSyncChecks.legacySeedSaved && !!calcSyncChecks.legacyRelinked,
+    JSON.stringify(calcSyncChecks));
+
   // kalkulator: wybór R:R i własna wartość
   await page.click('#cDir [data-d="long"]');
   for (const presetValue of ['1.2', '1.5']) {
@@ -886,6 +1096,48 @@ try {
   }));
   log('kalkulator: propozycja wielkości pozycji', sizeSuggestion.label.includes('Proponowana wielkość pozycji') && /^\d/.test(sizeSuggestion.value) && sizeSuggestion.hint.includes('ryzyko'), JSON.stringify(sizeSuggestion));
 
+  // kalkulator: sizing ma niezależnie sprawdzalny wynik liczbowy
+  const sizeOracleSnapshot = await page.evaluate(() => ({
+    calc: { ...AV.calc },
+    instrument: document.querySelector('#cInst')?.value ?? '',
+    fields: Object.fromEntries(['cBal', 'cLev', 'cRisk', 'cEn', 'cSl', 'cTp', 'cRRCustom']
+      .map((id) => [id, document.querySelector('#' + id)?.value ?? '']))
+  }));
+  let exactSize = null;
+  try {
+    await page.click('#calcMode [data-m="crypto"]');
+    await page.fill('#cBal', '10000');
+    await page.fill('#cRisk', '1');
+    await page.fill('#cEn', '100');
+    await page.fill('#cSl', '95');
+    await page.click('#cSize');
+    exactSize = await page.evaluate(() => ({
+      value: AV.pnum(document.querySelector('#rMain')?.textContent || ''),
+      label: document.querySelector('#rMainL')?.textContent || '',
+      linked: AV.calc.balanceLinked
+    }));
+  } finally {
+    if (await page.evaluate((mode) => AV.calc.mode !== mode, sizeOracleSnapshot.calc.mode)) {
+      await page.click(`#calcMode [data-m="${sizeOracleSnapshot.calc.mode}"]`);
+    }
+    await page.evaluate(({ calc, instrument, fields }) => {
+      AV.calc = { ...calc };
+      AV.fillInst(false);
+      document.querySelector('#cInst').value = instrument;
+      for (const [id, value] of Object.entries(fields)) {
+        const input = document.querySelector('#' + id);
+        if (input) input.value = value;
+      }
+      AV.saveCalcState();
+      AV.calcResult();
+      AV.calcTargets();
+      AV.renderCalcPortfolios();
+    }, sizeOracleSnapshot);
+  }
+  log('kalkulator: niezależny sizing 10 000 × 1% ÷ 5 = 20',
+    exactSize?.value === 20 && exactSize.label.includes('Proponowana wielkość pozycji') && exactSize.linked === false,
+    JSON.stringify(exactSize));
+
   // kalkulator: uśrednianie wejść i wiele TP
   await page.click('#addAvg');
   await page.click('#addAvg');
@@ -940,6 +1192,112 @@ try {
     statsRangeAfterPnlChange === '90',
     statsRangeAfterPnlChange || '');
   await page.evaluate(() => document.querySelector('#stat [data-pcnav="today"]').click());
+
+  // Statystyki: niezależny oracle dla granic zakresów 7/30/90/all.
+  const statsBoundary = await page.evaluate(() => {
+    const day = (offset) => {
+      const date = new Date();
+      date.setHours(12, 0, 0, 0);
+      date.setDate(date.getDate() + offset);
+      return AV.dateKey(date);
+    };
+    const at = (offset) => day(offset) + 'T12:00:00';
+    const previous = { state: AV.state, buildEvents: AV.buildEvents, statRange: AV.ui.statRange };
+    const pnlCalendarRange = document.querySelector('#pnlCalSeg button.on')?.dataset.pc || '';
+    const events = [[-6, 10], [-7, 20], [-29, -5], [-30, 7], [-89, 3], [-90, 11]];
+    const fixture = {
+      ...AV.state,
+      accounts: [{ id: 'stats-boundary', name: 'Stats boundary', include: true, start: 1000, balance: 1000, currency: 'USDT' }],
+      trades: events.map(([offset, result], index) => ({
+        id: 'stats-boundary-' + index,
+        date: at(offset),
+        account: 'Stats boundary',
+        accountId: 'stats-boundary',
+        result: null,
+        partials: [{ at: at(offset), result }],
+        pair: 'BTC/USDT',
+        entry: 100,
+        sl: 90,
+        size: 1
+      }))
+    };
+    const values = {};
+    let calendarAfter = '';
+    try {
+      AV.state = fixture;
+      for (const range of ['7', '30', '90', 'all']) {
+        document.querySelector(`#statSeg [data-r="${range}"]`).click();
+        values[range] = AV.pnum(document.querySelector('#stResult')?.textContent || '');
+      }
+      calendarAfter = document.querySelector('#pnlCalSeg button.on')?.dataset.pc || '';
+    } finally {
+      AV.state = previous.state;
+      AV.buildEvents = previous.buildEvents;
+      AV.ui.statRange = previous.statRange;
+      AV.renderStats();
+      if (AV.renderPnlCal) AV.renderPnlCal();
+    }
+    return { values, calendarBefore: pnlCalendarRange, calendarAfter };
+  });
+  log('statystyki: niezależny oracle dla granic 7/30/90/all',
+    statsBoundary.values['7'] === 10 && statsBoundary.values['30'] === 25 &&
+      statsBoundary.values['90'] === 35 && statsBoundary.values.all === 46,
+    JSON.stringify(statsBoundary));
+  log('statystyki: zakresy nie zmieniają kalendarza PnL',
+    statsBoundary.calendarBefore === statsBoundary.calendarAfter,
+    JSON.stringify({ before: statsBoundary.calendarBefore, after: statsBoundary.calendarAfter }));
+
+  // Daily Risk Used: brak ręcznego salda jest pusty; dodatnie saldo daje jawny procent.
+  const dailyRiskFixture = await page.evaluate(() => {
+    const previous = AV.state;
+    const fixture = {
+      ...previous,
+      plans: {},
+      flows: [],
+      accounts: [{ id: 'risk-boundary', name: 'Risk boundary', include: true, start: 5000, balance: 0, currency: 'USDT' }],
+      trades: [{
+        id: 'risk-boundary-open',
+        account: 'Risk boundary',
+        accountId: 'risk-boundary',
+        date: AV.dateKey(new Date()) + 'T12:00:00',
+        result: null,
+        entry: 100,
+        sl: 90,
+        size: 2,
+        r: null
+      }]
+    };
+    try {
+      AV.state = fixture;
+      AV.renderDashboard();
+      const zeroBalance = {
+        risk: document.querySelector('#dayRisk')?.textContent || '',
+        bar: document.querySelector('#riskBar')?.style.width || '',
+        riskValue: AV.pnum(document.querySelector('#dayRisk')?.textContent || ''),
+        equity: AV.calculatedEquity(AV.state)
+      };
+      fixture.accounts[0].balance = 1000;
+      AV.renderDashboard();
+      const funded = {
+        risk: document.querySelector('#dayRisk')?.textContent || '',
+        bar: document.querySelector('#riskBar')?.style.width || '',
+        riskValue: AV.pnum(document.querySelector('#dayRisk')?.textContent || ''),
+        equity: AV.calculatedEquity(AV.state)
+      };
+      return { zeroBalance, funded };
+    } finally {
+      AV.state = previous;
+      AV.renderDashboard();
+    }
+  });
+  log('daily risk: puste saldo nie używa fallbacku do 1 ani kapitału startowego',
+    dailyRiskFixture.zeroBalance.risk === '' && dailyRiskFixture.zeroBalance.bar === '0%' &&
+    dailyRiskFixture.zeroBalance.equity === 5000,
+    JSON.stringify(dailyRiskFixture.zeroBalance));
+  log('daily risk: procent liczony od ręcznego salda',
+    dailyRiskFixture.funded.riskValue === 2 && dailyRiskFixture.funded.bar !== '0%' &&
+    dailyRiskFixture.funded.equity === 5000,
+    JSON.stringify(dailyRiskFixture.funded));
 
   // Analytics follow each realized close/partial event, not the trade's entry date.
   const realizedAnalytics = await page.evaluate(() => {

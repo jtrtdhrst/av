@@ -13,6 +13,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/../vendor/autoload.php';
 
 use AlphaVault\Mcp\Tools\WriteSchemas;
+use AlphaVault\Mcp\Support\DayPlanRecords;
 use AlphaVault\Mcp\Write\WriteEngine;
 use AlphaVault\Mcp\Write\WriteException;
 use AlphaVault\Mcp\Support\RecordDiff;
@@ -274,6 +275,37 @@ check(
     preg_match('/^pl_[a-f0-9]{12}$/', $legacyPlanId) === 1
     && $legacyPlanTarget['target'] === 'plan:' . $legacyPlanDate . '#' . $legacyPlanId
     && ($legacyPlanTarget['state']['plans'][$legacyPlanDate]['id'] ?? '') === $legacyPlanId
+);
+$preparedGlobalId = 'pl_123abc456def';
+$preparedGlobal = $engine->apply(
+    1,
+    $base(),
+    'plan.create',
+    ['date' => 'global', 'market' => 'BTC'],
+    'plan:global#' . $preparedGlobalId
+);
+check(
+    'Plan: propozycja planu globalnego zachowuje stabilne ID i datę',
+    $preparedGlobal['target'] === 'plan:global#' . $preparedGlobalId
+    && ($preparedGlobal['result']['id'] ?? '') === $preparedGlobalId
+    && (DayPlanRecords::forDate($preparedGlobal['state'], 'global')[0]['id'] ?? '') === $preparedGlobalId
+);
+$globalTargetMismatch = '';
+try {
+    $engine->apply(
+        1,
+        $base(),
+        'plan.create',
+        ['date' => $preparedPlanDate, 'market' => 'BTC'],
+        'plan:global#' . $preparedGlobalId
+    );
+} catch (WriteException $err) {
+    $globalTargetMismatch = $err->errorCode;
+}
+check('Plan: target global odrzuca niezgodną datę argumentu', $globalTargetMismatch === 'invalid_proposal_target');
+check(
+    'Plan: global nie rozszerza walidacji dat dla zwykłych planów',
+    $errorOf($base(), 'plan.create', ['date' => 'global#inny']) === 'invalid_date'
 );
 check('Plan: update nie zgaduje przy duplikacie', $errorOf($secondPlan['state'], 'plan.update', ['date' => $dayKey(-3), 'changes' => ['risk' => '1%']]) === 'plan_id_required');
 check('Plan: approve nie zgaduje przy duplikacie', $errorOf($secondPlan['state'], 'plan.approve', ['date' => $dayKey(-3)]) === 'plan_id_required');

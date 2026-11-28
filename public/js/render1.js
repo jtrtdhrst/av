@@ -156,10 +156,12 @@
     AV.setText('#dayTrades', planLimitsAmbiguous ? String(today.count) : today.count + ' / ' + (plan.maxTrades || 5));
     tradesBar.style.width = planLimitsAmbiguous ? '0%' : AV.clamp(today.count / (Number(plan.maxTrades) || 5) * 100, 0, 100) + '%';
     tradesBar.parentElement.style.display = planLimitsAmbiguous ? 'none' : '';
-    const riskPct = today.risk / (AV.totalCapital(s) || 1) * 100;
+    const manualCapital = AV.totalCapital(s);
+    const hasRiskCapital = manualCapital > 0;
+    const riskPct = hasRiskCapital ? today.risk / manualCapital * 100 : null;
     const riskBar = AV.$('#riskBar');
-    AV.setText('#dayRisk', AV.fmt(riskPct, 1) + '%' + (planLimitsAmbiguous ? '' : ' / ' + (plan.risk || '3%')));
-    riskBar.style.width = planLimitsAmbiguous ? '0%' : AV.clamp(riskPct / (AV.pnum(plan.risk) || 3) * 100, 0, 100) + '%';
+    AV.setText('#dayRisk', hasRiskCapital ? AV.fmt(riskPct, 1) + '%' + (planLimitsAmbiguous ? '' : ' / ' + (plan.risk || '3%')) : '');
+    riskBar.style.width = !hasRiskCapital || planLimitsAmbiguous ? '0%' : AV.clamp(riskPct / (AV.pnum(plan.risk) || 3) * 100, 0, 100) + '%';
     riskBar.parentElement.style.display = planLimitsAmbiguous ? 'none' : '';
 
     const planCards = (todayPlans.length ? todayPlans : [plan]).map((item) => {
@@ -344,6 +346,8 @@
     AV.renderPlanSide();
     AV.renderPlanGlobal();
     AV.renderPlanHistory();
+    AV.updatePlanDeleteButton();
+    AV.renderPlanTrash();
     AV.renderPlanOutcome();
     AV.renderAdherence();
     const title = $('#planListTitle');
@@ -493,6 +497,38 @@
       const outcome = p.completionStatus === 'realized' ? ' · zrealizowany' : p.completionStatus === 'unrealized' ? ' · niezrealizowany' : '';
       return '<div class="kv" style="cursor:pointer" data-plan-open="' + AV.attr(p.date) + '" data-plan-id="' + AV.attr(p.id) + '"><span>' + new Date(p.date + 'T12:00:00').toLocaleDateString('pl-PL', { weekday: 'long', day: '2-digit', month: '2-digit' }) + ' · ' + AV.esc(p.market || '') + ' ' + AV.esc(p.bias || '') + '</span><b class="' + (p.approvedAt ? 'win' : 'dim') + '">' + (p.approvedAt ? '✓ zatwierdzony' : 'szkic') + AV.esc(outcome) + '</b></div>';
     }).join('') : '<div class="dim">Brak zapisanych planów.</div>');
+  };
+  AV.updatePlanDeleteButton = () => {
+    const button = $('#deletePlan');
+    if (!button) return;
+    const selected = AV.planById(AV.state, AV.planId);
+    const canDelete = !!selected && selected.date === AV.planDate;
+    button.style.display = canDelete ? '' : 'none';
+    button.disabled = !canDelete || !!AV.ui.planTrashSaving;
+  };
+  AV.renderPlanTrash = () => {
+    const card = $('#planTrashCard');
+    const container = $('#planTrash');
+    if (!card || !container) return;
+    const items = Array.isArray(AV.state?.trash)
+      ? AV.state.trash.filter((item) => item?.kind === 'plan' && item.record && typeof item.record === 'object')
+      : [];
+    card.style.display = items.length ? '' : 'none';
+    container.innerHTML = items.map((item) => {
+      const plan = item.record;
+      const date = plan.date === 'global' ? 'Globalnie'
+        : /^\d{4}-\d{2}-\d{2}$/.test(String(plan.date || ''))
+          ? new Date(plan.date + 'T12:00:00').toLocaleDateString('pl-PL')
+          : '';
+      const label = String(item.label || [date, plan.market].filter(Boolean).join(' · '));
+      const deletedAt = Date.parse(item.deletedAt || '');
+      const deleted = Number.isFinite(deletedAt)
+        ? new Date(deletedAt).toLocaleString('pl-PL', { dateStyle: 'short', timeStyle: 'short' })
+        : '';
+      return '<div class="kv" style="gap:12px;align-items:center"><span>' + AV.esc(label) +
+        (deleted ? '<small class="dim" style="display:block;margin-top:3px">' + AV.esc(deleted) + '</small>' : '') +
+        '</span><button type="button" class="btn g sm" data-plan-restore="' + AV.attr(item.id || '') + '">Przywróć</button></div>';
+    }).join('');
   };
 
   AV.renderAdherence = () => {

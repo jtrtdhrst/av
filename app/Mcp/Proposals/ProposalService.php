@@ -1156,7 +1156,7 @@ final class ProposalService
             case 'day_plan':
                 $target = str_starts_with($targetRef, 'plan:') ? substr($targetRef, 5) : '';
                 [$date, $targetPlanId] = array_pad(explode('#', $target, 2), 2, '');
-                if (!Dates::isValidKey($date)) {
+                if ($date !== 'global' && !Dates::isValidKey($date)) {
                     throw new ProposalException('bad_proposal', 'Nieprawidłowa data planu.', 400);
                 }
                 $this->assertDayPlan($after);

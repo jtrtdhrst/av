@@ -8,6 +8,7 @@ use AlphaVault\Db;
 use AlphaVault\Mcp\Proposals\ProposalException;
 use AlphaVault\Mcp\Proposals\ProposalService;
 use AlphaVault\Mcp\Support\DayPlanRecords;
+use AlphaVault\Mcp\Support\Dates;
 use AlphaVault\Mcp\Support\RecordDiff;
 use AlphaVault\Mcp\Write\WriteEngine;
 use AlphaVault\Mcp\Write\WriteException;
@@ -843,7 +844,8 @@ final class WriteTools
 
         $date = '';
         if ($op === 'plan.create') {
-            if (preg_match('/^plan:(\d{4}-\d{2}-\d{2})#/', (string) ($preview['target'] ?? ''), $match) !== 1) {
+            if (preg_match('/^plan:(global|\d{4}-\d{2}-\d{2})#/', (string) ($preview['target'] ?? ''), $match) !== 1
+                || ($match[1] !== 'global' && !Dates::isValidKey($match[1]))) {
                 throw new ToolCallException('[invalid_proposal_target] Nie można ustalić daty planu z podglądu.');
             }
             $date = $match[1];

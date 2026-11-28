@@ -766,7 +766,7 @@ footer.ft .lk{display:flex;flex-wrap:wrap;gap:6px 18px}footer.ft .lk span,footer
       <div class="card"><h2>Limity na dziś</h2>
         <div class="grid g3"><div><span class="label">Max ryzyko dziś</span><input class="input mono" id="planRisk" value="3%"></div><div><span class="label">Max transakcji</span><input class="input mono" id="planMaxTrades" value="5"></div><div><span class="label">Gram do godziny</span><input class="input mono" id="planUntil" value="21:00"></div></div>
         <span class="label">Czego dziś NIE robię</span><input class="input" id="planNotDo" value="Nie wchodzę w SOL. Nie gram 15 min przed i po danych.">
-        <div style="margin-top:18px;display:flex;gap:10px"><button class="btn p" id="savePlan"><svg class="i"><use href="#i-check"/></svg>Zatwierdź plan</button><button class="btn g" id="copyPlan">Skopiuj z wczoraj</button></div>
+        <div style="margin-top:18px;display:flex;gap:10px;flex-wrap:wrap"><button class="btn p" id="savePlan"><svg class="i"><use href="#i-check"/></svg>Zatwierdź plan</button><button class="btn g" id="copyPlan" type="button">Skopiuj z wczoraj</button><button class="btn g" id="deletePlan" type="button" style="display:none">Do kosza</button></div>
       </div>
     </div>
     <div class="grid" style="position:sticky;top:80px" id="planSideWrap">
@@ -796,6 +796,7 @@ footer.ft .lk{display:flex;flex-wrap:wrap;gap:6px 18px}footer.ft .lk span,footer
     </div>
   </div>
   <div class="card sec" id="planHistoryCard" style="display:none"><div class="sech"><h2>Historia planów</h2><span class="mono dim" style="font-size:12px">zapisane lokalnie</span></div><div id="planHistory"></div></div>
+  <div class="card sec" id="planTrashCard" style="display:none"><div class="sech"><h2>Kosz planów</h2><span class="mono dim" style="font-size:12px">możesz przywrócić usunięty plan</span></div><div id="planTrash" class="grid"></div></div>
 </section>
 
 <!-- ================= DZIENNIK ================= -->

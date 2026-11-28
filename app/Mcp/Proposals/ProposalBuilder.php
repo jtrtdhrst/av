@@ -273,12 +273,12 @@ final class ProposalBuilder
             'scenarioA', 'scenarioB', 'riskPercent', 'maxTrades', 'until', 'notDo', 'rulesNotToDo', 'idempotencyKey',
         ]);
         $date = trim((string) ($args['date'] ?? Dates::todayKey()));
-        if (!Dates::isValidKey($date)) {
+        if ($date !== 'global' && !Dates::isValidKey($date)) {
             throw new ProposalException('bad_request', 'Data musi być w formacie YYYY-MM-DD.', 400);
         }
         $today = Dates::todayKey();
         $yesterday = (new \DateTimeImmutable('yesterday', Dates::tz()))->format('Y-m-d');
-        if (!in_array($date, [$today, $yesterday], true)) {
+        if ($date !== 'global' && !in_array($date, [$today, $yesterday], true)) {
             throw new ProposalException('bad_request', 'Plan można zaproponować tylko na dziś lub wczoraj.', 400);
         }
 

@@ -189,7 +189,7 @@ final class Tools
     ): array
     {
         $date = $date ?? Dates::todayKey();
-        if (!Dates::isValidKey($date)) {
+        if ($date !== 'global' && !Dates::isValidKey($date)) {
             throw new ToolCallException('date musi mieć format YYYY-MM-DD.');
         }
         $state = $this->state($context);

@@ -4,7 +4,7 @@ declare(strict_types=1);
 namespace AlphaVault\Mcp\Support;
 
 /**
- * Normalizes the legacy one-plan-per-date map and the current date#id keys.
+ * Normalizes daily date/date#id keys and global/global#id plan keys.
  */
 final class DayPlanRecords
 {
@@ -23,12 +23,13 @@ final class DayPlanRecords
 
             $keyDate = null;
             $keyId = null;
-            if (preg_match('/^(\d{4}-\d{2}-\d{2})(?:#(.+))?$/', $key, $matches) === 1
-                && Dates::isValidKey($matches[1])) {
+            if (preg_match('/^(global|\d{4}-\d{2}-\d{2})(?:#(.+))?$/', $key, $matches) === 1
+                && ($matches[1] === 'global' || Dates::isValidKey($matches[1]))) {
                 $keyDate = $matches[1];
                 $keyId = isset($matches[2]) ? trim($matches[2]) : null;
             }
-            $date = $keyDate ?? Dates::dateKey((string) ($plan['date'] ?? ''));
+            $planDate = (string) ($plan['date'] ?? '');
+            $date = $keyDate ?? ($planDate === 'global' ? 'global' : Dates::dateKey($planDate));
             if ($date === null) {
                 continue;
             }
