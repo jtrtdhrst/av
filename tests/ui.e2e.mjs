@@ -1505,6 +1505,23 @@ try {
   log('prop: archiwum + przywrócenie', true);
 
   // empty state po zarchiwizowaniu wszystkiego (i powrót)
+  await page.evaluate(async () => {
+    clearTimeout(AV._pushTimer);
+    if (AV.api.pushing && !(await AV.waitForPushIdle(15000))) {
+      throw new Error('Poprzedni zapis challenge nie zakończył się przed testem empty state.');
+    }
+    clearTimeout(AV._pushTimer);
+    let saved = await AV.pushStateImmediate();
+    if (!saved && AV.api.pushing) {
+      if (!(await AV.waitForPushIdle(15000))) {
+        throw new Error('Poprzedni zapis challenge nie zakończył się przed ponowieniem.');
+      }
+      saved = await AV.pushStateImmediate();
+    }
+    if (!saved) {
+      throw new Error('Nie udało się zapisać przywróconego challenge przed testem empty state.');
+    }
+  });
   const archivedBefore = await page.evaluate(() => AV.state.prop.challenges.map((c) => c.archived));
   await page.evaluate(() => {
     AV.state.prop.challenges.forEach((c) => { c.archived = true; });
