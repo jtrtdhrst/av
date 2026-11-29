@@ -824,7 +824,6 @@ try {
   log('plan: daily trash można przywrócić na mobile', deletePlanVisibleMobile && !!dailyPlanTrash?.id, JSON.stringify({ id: firstPlanId, mobile: deletePlanVisibleMobile }));
 
   await page.click('#planSeg button[data-day="global"]');
-  await page.selectOption('#planSelect', globalPlanId);
   await page.waitForFunction((id) => AV.planId === id, globalPlanId);
   await page.click('#deletePlan');
   await page.waitForSelector('#gModal.on');
