@@ -526,7 +526,7 @@ try {
     $saved = json_decode((string) $row['state'], true);
     check(
         '10c. zatwierdzenie propozycji zachowuje drugi plan',
-        count($saved['plans']) === 2
+        count(DayPlanRecords::forDate($saved, $today)) === 2
         && ($saved['plans'][$today]['id'] ?? '') === $primaryPlanId
         && ($saved['plans'][$today]['why'] ?? '') === 'Zmiana wskazanego planu'
         && ($saved['plans'][$today . '#plan-eth']['id'] ?? '') === 'plan-eth',

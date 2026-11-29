@@ -392,12 +392,11 @@
   };
 
   AV.planTrashSnapshot = () => ({
-    plans: JSON.parse(JSON.stringify(AV.state.plans || {})),
     trash: Array.isArray(AV.state.trash) ? JSON.parse(JSON.stringify(AV.state.trash)) : null,
     planId: AV.planId,
     planDate: AV.planDate
   });
-  AV.persistPlanTrashChange = async (before, message) => {
+  AV.persistPlanTrashChange = async (before, message, rollbackPlans) => {
     AV.saveNow();
     clearTimeout(AV._pushTimer);
     if (AV.api.pushing) await AV.waitForPushIdle();
@@ -407,7 +406,7 @@
       saved = await AV.pushStateImmediate();
     }
     if (!saved && AV.api.online && AV.api.authenticated) {
-      AV.state.plans = before.plans;
+      if (typeof rollbackPlans === 'function') rollbackPlans();
       if (before.trash) AV.state.trash = before.trash; else delete AV.state.trash;
       AV.planId = before.planId;
       AV.planDate = before.planDate;
@@ -431,6 +430,9 @@
     if (!selected || selected.date !== AV.planDate) return false;
     const before = AV.planTrashSnapshot();
     const plan = JSON.parse(JSON.stringify(selected));
+    const rollbackPlans = () => {
+      if (!AV.planById(AV.state, plan.id)) AV.storePlan(AV.state, plan);
+    };
     const key = Object.keys(AV.state.plans || {}).find((candidate) => {
       const value = AV.state.plans[candidate];
       return Array.isArray(value)
@@ -461,7 +463,7 @@
     try {
       AV.renderPlan(true);
       AV.renderDashboard();
-      return await AV.persistPlanTrashChange(before, 'Plan przeniesiono do kosza.');
+      return await AV.persistPlanTrashChange(before, 'Plan przeniesiono do kosza.', rollbackPlans);
     } finally {
       AV.ui.planTrashSaving = false;
       AV.renderPlan();
@@ -490,6 +492,23 @@
       return false;
     }
     const before = AV.planTrashSnapshot();
+    const rollbackPlans = () => {
+      const key = Object.keys(AV.state.plans || {}).find((candidate) => {
+        const value = AV.state.plans[candidate];
+        return Array.isArray(value)
+          ? value.some((item) => String(item?.id || '') === String(id))
+          : String(value?.id || '') === String(id);
+      });
+      if (key == null) return;
+      const entry = AV.state.plans[key];
+      if (Array.isArray(entry)) {
+        const remaining = entry.filter((item) => String(item?.id || '') !== String(id));
+        if (remaining.length) AV.state.plans[key] = remaining;
+        else delete AV.state.plans[key];
+      } else {
+        delete AV.state.plans[key];
+      }
+    };
     AV.state.trash = AV.state.trash.filter((entry) => entry?.id !== trashId);
     AV.storePlan(AV.state, { ...plan, id, date });
     AV.planDate = date;
@@ -499,7 +518,7 @@
     try {
       AV.renderPlan(true);
       AV.renderDashboard();
-      return await AV.persistPlanTrashChange(before, 'Plan przywrócono z kosza.');
+      return await AV.persistPlanTrashChange(before, 'Plan przywrócono z kosza.', rollbackPlans);
     } finally {
       AV.ui.planTrashSaving = false;
       AV.renderPlan();

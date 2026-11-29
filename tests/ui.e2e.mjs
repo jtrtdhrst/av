@@ -854,17 +854,25 @@ try {
   log('plan: global trash można przywrócić', !!globalPlanId && !!globalTrashId, JSON.stringify({ globalPlanId, globalTrashId }));
   const mobileVisibility = async (view, selectors) => {
     await page.evaluate((viewId) => AV.showView(viewId), view);
-    return page.evaluate((items) => items.map((selector) => {
-      const element = document.querySelector(selector);
-      const style = element && getComputedStyle(element);
-      const rect = element?.getBoundingClientRect();
-      const noHorizontalOverflow = document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1;
-      return !!element && style.display !== 'none' && style.visibility !== 'hidden' &&
-        rect.width > 0 && rect.height > 0 && rect.left >= 0 && rect.right <= window.innerWidth + 1 &&
-        noHorizontalOverflow;
-    }), selectors);
+    const results = [];
+    for (const selector of selectors) {
+      results.push(await page.evaluate((sel) => {
+        const element = document.querySelector(sel);
+        if (!element) return false;
+        element.scrollIntoView({ block: 'center', inline: 'nearest' });
+        const style = getComputedStyle(element);
+        const rect = element.getBoundingClientRect();
+        const noHorizontalOverflow = document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1;
+        return style.display !== 'none' && style.visibility !== 'hidden' &&
+          rect.width > 0 && rect.height > 0 &&
+          rect.left >= -1 && rect.right <= window.innerWidth + 1 &&
+          rect.top >= -1 && rect.bottom <= window.innerHeight + 1 &&
+          noHorizontalOverflow;
+      }, selector));
+    }
+    return results;
   };
-  const mobileDashboard = await mobileVisibility('dash', ['#dayRisk']);
+  const mobileDashboard = await mobileVisibility('pulpit', ['#dayRisk']);
   const mobileCalculator = await mobileVisibility('kalk', ['#cPortfolio', '#cBal', '#cSize', '#rMain']);
   const mobileStatistics = await mobileVisibility('stat', ['#statSeg', '#stResult']);
   log('mobile: Daily Risk widoczne', mobileDashboard.every(Boolean), JSON.stringify(mobileDashboard));
@@ -1124,6 +1132,7 @@ try {
       AV.calc = { ...calc };
       AV.fillInst(false);
       document.querySelector('#cInst').value = instrument;
+      AV.setPrice();
       for (const [id, value] of Object.entries(fields)) {
         const input = document.querySelector('#' + id);
         if (input) input.value = value;
@@ -2799,12 +2808,21 @@ try {
 
   // Przywróć stan demo bezpośrednio w bazie: nowy backend blokuje
   // usuwanie transakcji przez validateTransition przy zwykłym PUT /api/state.
+  await page.evaluate(async () => {
+    clearTimeout(AV._pushTimer);
+    clearTimeout(AV._saveTimer);
+    clearTimeout(AV._planAutosaveTimer);
+    if (AV.api.pushing) await AV.waitForPushIdle();
+  });
   execFileSync('php', [path.join(ROOT, 'restore-api-fixture.php'), String(fixtureUserId)], {
     env: { ...process.env, ALPHA_VAULT_CONFIG: process.env.ALPHA_VAULT_CONFIG || 'tests/config.test.json' },
     input: JSON.stringify({ state: JSON.parse(apiFixtureBackup) }),
     stdio: ['pipe', 'pipe', 'pipe']
   });
   fixtureRestored = true;
+  await page.reload({ waitUntil: 'load' });
+  await page.waitForFunction(() => window.AV?.ready && AV.api.authenticated, null, { timeout: 15000 });
+  await page.evaluate(() => { AV.schedulePush = () => {}; });
   const restoredCount = await page.evaluate(async () => {
     const response = await AV.apiFetch('/api/state');
     const payload = await response.json();
@@ -2821,7 +2839,11 @@ try {
 
   // wylogowanie
   const leakMarker = 'E2E-LEAK-' + Date.now();
-  await page.evaluate((marker) => { AV.state.e2eLeakMarker = marker; AV.saveNow(); }, leakMarker);
+  await page.evaluate((marker) => {
+    AV.state.e2eLeakMarker = marker;
+    AV.saveNow();
+    clearTimeout(AV._pushTimer);
+  }, leakMarker);
   await page.waitForTimeout(400);
   await page.evaluate(() => document.querySelector('#logout').click());
   await page.waitForURL(BASE + '/', { timeout: 10000 }).catch(() => {});
@@ -2840,7 +2862,8 @@ try {
   results.push({ name: 'test przerwany', ok: false, info: err.message });
   process.exitCode = 1;
 } finally {
-  if (apiFixtureBackup && fixtureUserId && !fixtureRestored) {
+  await browser.close().catch(() => {});
+  if (apiFixtureBackup && fixtureUserId) {
     try {
       execFileSync('php', [path.join(ROOT, 'restore-api-fixture.php'), String(fixtureUserId)], {
         env: { ...process.env, ALPHA_VAULT_CONFIG: process.env.ALPHA_VAULT_CONFIG || 'tests/config.test.json' },
@@ -2848,13 +2871,12 @@ try {
         stdio: ['pipe', 'pipe', 'pipe']
       });
       fixtureRestored = true;
-      console.log('Cleanup: stan fixture przywrócony po przerwaniu UI E2E.');
+      console.log('Cleanup: stan fixture przywrócony po UI E2E.');
     } catch (restoreError) {
       console.error('FAIL cleanup: nie udało się przywrócić stanu fixture:', restoreError.message);
       process.exitCode = 1;
     }
   }
-  await browser.close();
 }
 
 const failed = results.filter((r) => !r.ok);

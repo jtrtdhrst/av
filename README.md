@@ -65,10 +65,10 @@ npm run test:quotes      # notowania rynkowe: 14 scenariuszy
 npm run test:demo-state  # daty fixture demo: 15 scenariuszy
 npm run test:roles       # rola: login + cron recheck: 18 scenariuszy
 npm run test:wearables   # urządzenia zdrowotne API + UI: 42 scenariusze
-npm run test:mcp          # MCP 3.2: OAuth, 79 narzędzi w jednym zakresie, create→delete→restore, globalny proposal/CRUD/trash/restore i konflikt ID (MySQL + PHP)
+npm run test:mcp          # MCP 3.2: OAuth, 79 narzędzi w jednym zakresie, create→delete→restore (MySQL + PHP)
 npm run test:mcp:tools    # MCP: 79/79 wywołań, globalny proposed create i direct create/read/delete/restore, ścisłe daty, no-op bez rewizji, zamrożony snapshot, revision replay i redakcja screenów
 npm run test:mcp:write    # MCP: klucze idempotencji 8–120 znaków, stabilne hashe screenów, przygotowany target planu globalnego i ścisła domena dat, legacy close, kosz, precyzja i redakcja
-npm run test:mcp:contract # MCP: selektory/statusy i zgodność planów, ścisłe daty historii/kontekstu/zgodności, filtry statystyk oraz checklisty
+npm run test:mcp:contract # MCP: selektory/statusy i zgodność planów, filtry statystyk oraz checklisty
 npm run test:mcp:login    # mock Discord: rola, brak roli, duplikat konta
 npm run test:mcp:ui       # panel propozycji: diff, kod do rozmowy, approve, reject, reload
 npm run test:mcp:prop     # parytet PHP ↔ JS silnika prop challenge

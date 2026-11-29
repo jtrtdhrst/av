@@ -193,7 +193,7 @@ final class BadgesService
         $approvedDates = [];
         foreach ($this->plans->plans($state) as $plan) {
             $date = (string) ($plan['date'] ?? '');
-            if ($date !== '' && $this->plans->status($plan) === 'approved') {
+            if ($date !== '' && $date !== 'global' && $this->plans->status($plan) === 'approved') {
                 $approvedDates[$date] = true;
             }
         }
