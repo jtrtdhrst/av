@@ -327,10 +327,11 @@ async function main() {
   assert.equal(contextDefault.date, TODAY);
   await expectToolError(at, 'get_day_plan_history', { from: '2026-13-40' }, /YYYY-MM-DD/);
   await expectToolError(at, 'get_day_plan_compliance', { from: TODAY, to: WEEK_AGO }, /późniejs/);
-  await expectToolError(at, 'get_day_plan_history', { from: 'global' }, /YYYY-MM-DD/);
-  await expectToolError(at, 'get_day_plan_compliance', { from: 'global', to: TODAY }, /YYYY-MM-DD/);
-  await expectToolError(at, 'get_day_plan_compliance', { date: 'global' }, /YYYY-MM-DD/);
-  await expectToolError(at, 'get_day_plan_context', { date: 'global' }, /YYYY-MM-DD/);
+  const schemaDateError = /YYYY-MM-DD|String does not match the required pattern/;
+  await expectToolError(at, 'get_day_plan_history', { from: 'global' }, schemaDateError);
+  await expectToolError(at, 'get_day_plan_compliance', { from: 'global', to: TODAY }, schemaDateError);
+  await expectToolError(at, 'get_day_plan_compliance', { date: 'global' }, schemaDateError);
+  await expectToolError(at, 'get_day_plan_context', { date: 'global' }, schemaDateError);
   await expectToolError(at, 'get_day_plan_history', { limit: 500 });
 
   // =================================================================
