@@ -1025,6 +1025,11 @@ try {
   } finally {
     await editAccountBalance(calcSyncSnapshot.balance);
     await page.evaluate(async ({ calc, fields }) => {
+      clearTimeout(AV._saveTimer);
+      clearTimeout(AV._pushTimer);
+      if (AV.api.pushing) await AV.waitForPushIdle(15000);
+      clearTimeout(AV._saveTimer);
+      clearTimeout(AV._pushTimer);
       AV.calc = { ...calc };
       document.querySelector('#cPortfolio').value = calc.accountId || '';
       for (const [id, value] of Object.entries(fields)) {
@@ -1035,8 +1040,16 @@ try {
       AV.calcResult();
       AV.calcTargets();
       AV.renderCalcPortfolios();
+      clearTimeout(AV._saveTimer);
       clearTimeout(AV._pushTimer);
-      if (!(await AV.pushStateImmediate())) throw new Error('Nie zapisano przywróconego kalkulatora testowego');
+      let saved = await AV.pushStateImmediate();
+      if (!saved && AV.api.pushing) {
+        await AV.waitForPushIdle(15000);
+        clearTimeout(AV._saveTimer);
+        clearTimeout(AV._pushTimer);
+        saved = await AV.pushStateImmediate();
+      }
+      if (!saved) throw new Error('Nie zapisano przywróconego kalkulatora testowego: ' + (AV.api.lastError || 'push nie powiódł się'));
     }, calcSyncSnapshot);
   }
   log('kalkulator: linked saldo zapisuje się w stanie API', !!calcSyncChecks.persistedLinked, JSON.stringify(calcSyncChecks));
