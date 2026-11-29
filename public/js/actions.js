@@ -350,6 +350,7 @@
     AV.planId = p.id;
     AV.storePlan(AV.state, p);
     AV.save();
+    if (AV.updatePlanDeleteButton) AV.updatePlanDeleteButton();
     AV.renderPlanSide();
     AV.renderPlanGlobal();
     AV.renderPlanHistory();
@@ -388,6 +389,140 @@
     }
     AV.toast('Nie zapisano planu w bazie: ' + (AV.api.saveError || 'brak potwierdzenia serwera') + '.', 7000);
     return false;
+  };
+
+  AV.planTrashSnapshot = () => ({
+    trash: Array.isArray(AV.state.trash) ? JSON.parse(JSON.stringify(AV.state.trash)) : null,
+    planId: AV.planId,
+    planDate: AV.planDate
+  });
+  AV.persistPlanTrashChange = async (before, message, rollbackPlans) => {
+    AV.saveNow();
+    clearTimeout(AV._pushTimer);
+    if (AV.api.pushing) await AV.waitForPushIdle();
+    let saved = await AV.pushStateImmediate();
+    if (!saved && AV.api.pushing) {
+      await AV.waitForPushIdle();
+      saved = await AV.pushStateImmediate();
+    }
+    if (!saved && AV.api.online && AV.api.authenticated) {
+      if (typeof rollbackPlans === 'function') rollbackPlans();
+      if (before.trash) AV.state.trash = before.trash; else delete AV.state.trash;
+      AV.planId = before.planId;
+      AV.planDate = before.planDate;
+      AV.saveNow();
+      AV.renderAll();
+      AV.toast('Nie udało się zapisać zmian planu na serwerze. Spróbuj ponownie.', 6000);
+      return false;
+    }
+    AV.renderAll();
+    AV.toast(saved ? message + ' Zapisano w bazie.' : message + ' lokalnie. Synchronizacja nastąpi po powrocie połączenia.', saved ? 3500 : 5000);
+    return true;
+  };
+  AV.deleteSelectedPlan = async () => {
+    if (!AV.state || AV.ui.planTrashSaving) return false;
+    clearTimeout(AV._planAutosaveTimer);
+    AV._planAutosaveTimer = null;
+    const current = AV.planById(AV.state, AV.planId);
+    if (!current || current.date !== AV.planDate) return false;
+    AV.savePlanDraft();
+    const selected = AV.planById(AV.state, AV.planId);
+    if (!selected || selected.date !== AV.planDate) return false;
+    const before = AV.planTrashSnapshot();
+    const plan = JSON.parse(JSON.stringify(selected));
+    const rollbackPlans = () => {
+      if (!AV.planById(AV.state, plan.id)) AV.storePlan(AV.state, plan);
+    };
+    const key = Object.keys(AV.state.plans || {}).find((candidate) => {
+      const value = AV.state.plans[candidate];
+      return Array.isArray(value)
+        ? value.some((item) => String(item?.id || '') === String(plan.id))
+        : String(value?.id || '') === String(plan.id);
+    });
+    if (key == null) {
+      AV.toast('Nie znaleziono zapisanego planu do przeniesienia do kosza.');
+      return false;
+    }
+    const entry = AV.state.plans[key];
+    if (Array.isArray(entry)) {
+      const remaining = entry.filter((item) => String(item?.id || '') !== String(plan.id));
+      if (remaining.length) AV.state.plans[key] = remaining;
+      else delete AV.state.plans[key];
+    } else {
+      delete AV.state.plans[key];
+    }
+    if (!Array.isArray(AV.state.trash)) AV.state.trash = [];
+    const dateLabel = plan.date === 'global' ? 'Globalnie' : plan.date;
+    AV.state.trash.push({
+      id: AV.uid('trash'), kind: 'plan',
+      label: [dateLabel, plan.market].filter(Boolean).join(' · '),
+      record: plan, deletedAt: new Date().toISOString()
+    });
+    AV.planId = AV.plansForDate(AV.state, plan.date)[0]?.id || null;
+    AV.ui.planTrashSaving = true;
+    try {
+      AV.renderPlan(true);
+      AV.renderDashboard();
+      return await AV.persistPlanTrashChange(before, 'Plan przeniesiono do kosza.', rollbackPlans);
+    } finally {
+      AV.ui.planTrashSaving = false;
+      AV.renderPlan();
+    }
+  };
+  AV.restorePlanFromTrash = async (trashId) => {
+    if (!AV.state || AV.ui.planTrashSaving) return false;
+    if (AV._planAutosaveTimer) {
+      clearTimeout(AV._planAutosaveTimer);
+      AV._planAutosaveTimer = null;
+      AV.savePlanDraft();
+    }
+    const item = (AV.state.trash || []).find((entry) => entry?.id === trashId && entry.kind === 'plan');
+    if (!item || !item.record || typeof item.record !== 'object') return false;
+    const plan = JSON.parse(JSON.stringify(item.record));
+    const id = String(plan.id || '').trim();
+    const date = String(plan.date || '');
+    const validDate = date === 'global' ||
+      (/^\d{4}-\d{2}-\d{2}$/.test(date) && AV.dateKey(new Date(date + 'T12:00:00')) === date);
+    if (!id || !validDate) {
+      AV.toast('Nie można przywrócić planu: nieprawidłowe ID lub data.');
+      return false;
+    }
+    if (AV.planById(AV.state, id)) {
+      AV.toast('Nie można przywrócić planu: plan o tym ID już istnieje.');
+      return false;
+    }
+    const before = AV.planTrashSnapshot();
+    const rollbackPlans = () => {
+      const key = Object.keys(AV.state.plans || {}).find((candidate) => {
+        const value = AV.state.plans[candidate];
+        return Array.isArray(value)
+          ? value.some((item) => String(item?.id || '') === String(id))
+          : String(value?.id || '') === String(id);
+      });
+      if (key == null) return;
+      const entry = AV.state.plans[key];
+      if (Array.isArray(entry)) {
+        const remaining = entry.filter((item) => String(item?.id || '') !== String(id));
+        if (remaining.length) AV.state.plans[key] = remaining;
+        else delete AV.state.plans[key];
+      } else {
+        delete AV.state.plans[key];
+      }
+    };
+    AV.state.trash = AV.state.trash.filter((entry) => entry?.id !== trashId);
+    AV.storePlan(AV.state, { ...plan, id, date });
+    AV.planDate = date;
+    AV.planId = id;
+    AV.ui.planHistOpen = false;
+    AV.ui.planTrashSaving = true;
+    try {
+      AV.renderPlan(true);
+      AV.renderDashboard();
+      return await AV.persistPlanTrashChange(before, 'Plan przywrócono z kosza.', rollbackPlans);
+    } finally {
+      AV.ui.planTrashSaving = false;
+      AV.renderPlan();
+    }
   };
 
   AV.bindPlan = () => {
@@ -496,8 +631,18 @@
       }
       AV.savePlanDraft();
     });
-    $('#planEditor')?.addEventListener('input', AV.debounce(() => { AV.savePlanDraft(); }, AV.PLAN_AUTOSAVE_MS));
-    $('#planEditor')?.addEventListener('change', () => AV.savePlanDraft());
+    $('#planEditor')?.addEventListener('input', () => {
+      clearTimeout(AV._planAutosaveTimer);
+      AV._planAutosaveTimer = setTimeout(() => {
+        AV._planAutosaveTimer = null;
+        AV.savePlanDraft();
+      }, AV.PLAN_AUTOSAVE_MS);
+    });
+    $('#planEditor')?.addEventListener('change', () => {
+      clearTimeout(AV._planAutosaveTimer);
+      AV._planAutosaveTimer = null;
+      AV.savePlanDraft();
+    });
     $('#savePlan')?.addEventListener('click', async () => {
       const p = AV.readPlanForm({ pruneEmptyLevels: true });
       if (!p.market || !p.bias || !p.why || !p.levels.length) { AV.toast('Uzupełnij rynek, kierunek, uzasadnienie i co najmniej jeden poziom'); return; }
@@ -516,6 +661,21 @@
       copy.date = AV.planDate; copy.approvedAt = null; copy.completionStatus = null;
       await AV.commitPlan(copy, 'Skopiowano plan z poprzedniego dnia.');
       AV.renderPlan();
+    });
+    $('#deletePlan')?.addEventListener('click', () => {
+      const plan = AV.planById(AV.state, AV.planId);
+      if (!plan || plan.date !== AV.planDate || AV.ui.planTrashSaving) return;
+      AV.confirm({
+        title: 'Przenieść plan do kosza?',
+        text: 'Plan będzie można później przywrócić z kosza.',
+        confirmLabel: 'Do kosza',
+        danger: true,
+        onConfirm: () => { void AV.deleteSelectedPlan(); }
+      });
+    });
+    $('#planTrash')?.addEventListener('click', (e) => {
+      const button = e.target.closest('[data-plan-restore]');
+      if (button) void AV.restorePlanFromTrash(button.dataset.planRestore);
     });
     document.addEventListener('click', (e) => {
       const el = e.target.closest('[data-plan-open]');
@@ -1281,7 +1441,11 @@
   });
 
   /* ---------- kalkulator ---------- */
-  AV.calc = { mode: 'crypto', dir: 'long', accountId: '', rrMode: '3', rrCustom: '' };
+  AV.calc = { mode: 'crypto', dir: 'long', accountId: '', balanceLinked: false, rrMode: '3', rrCustom: '' };
+  AV.calcAccountBalanceValue = (account) => {
+    const raw = account?.balance;
+    return raw == null || String(raw).trim() === '' ? '' : String(AV.pnum(raw));
+  };
   AV.calcRR = () => {
     if (AV.calc.rrMode === 'custom') {
       const n = AV.pnum(AV.calc.rrCustom);
@@ -1307,7 +1471,25 @@
     const accounts = (AV.state && Array.isArray(AV.state.accounts)) ? AV.state.accounts : [];
     sel.innerHTML = '<option value="">Bez portfela (ręcznie)</option>' + accounts.map((a) =>
       '<option value="' + AV.attr(a.id) + '">' + AV.esc(a.name) + ' · ' + AV.fmt(a.balance, 2) + ' ' + AV.esc(a.currency || 'USDT') + '</option>').join('');
+    let shouldPersist = false;
+    if (!accounts.some((account) => account.id === AV.calc.accountId)) {
+      shouldPersist = !!AV.calc.accountId;
+      AV.calc.accountId = '';
+      AV.calc.balanceLinked = false;
+    }
     sel.value = accounts.some((a) => a.id === AV.calc.accountId) ? AV.calc.accountId : '';
+    const selected = accounts.find((account) => account.id === AV.calc.accountId);
+    const balanceInput = $('#cBal');
+    if (selected && AV.calc.balanceLinked && balanceInput) {
+      const currentBalance = AV.calcAccountBalanceValue(selected);
+      if (balanceInput.value !== currentBalance) {
+        AV.setVal('#cBal', currentBalance);
+        AV.calcResult();
+        AV.calcTargets();
+        shouldPersist = true;
+      }
+    }
+    if (shouldPersist) AV.saveCalcState();
     AV.updateCalcMM();
   };
   AV.updateCalcMM = () => {
@@ -1323,21 +1505,40 @@
     const s = AV.state || {};
     const acc = (s.accounts || []).find((a) => a.id === AV.calc.accountId);
     if (acc) {
-      const bal = Number(acc.balance) || Number(acc.start) || 0;
-      AV.setVal('#cBal', String(bal));
+      AV.calc.balanceLinked = true;
+      AV.setVal('#cBal', AV.calcAccountBalanceValue(acc));
       const risk = Number((s.settings || {}).maxRisk) || 1;
       AV.setVal('#cRisk', String(risk));
       const lev = parseInt(String(acc.lev || '').replace(/[^0-9]/g, ''), 10);
       if (lev > 0) AV.setVal('#cLev', String(lev));
+    } else {
+      AV.calc.balanceLinked = false;
     }
     AV.updateCalcMM();
     AV.calcResult();
     AV.saveCalcState();
   };
+  AV.syncCalcAccountBalance = (accountId) => {
+    if (AV.calc.accountId !== accountId) return false;
+    const account = (AV.state?.accounts || []).find((row) => row.id === accountId);
+    if (!account) {
+      AV.calc.accountId = '';
+      AV.calc.balanceLinked = false;
+      AV.saveCalcState();
+      return false;
+    }
+    if (!AV.calc.balanceLinked) return false;
+    AV.setVal('#cBal', AV.calcAccountBalanceValue(account));
+    AV.calcResult();
+    AV.calcTargets();
+    AV.saveCalcState();
+    return true;
+  };
   AV.saveCalcState = () => {
     if (!AV.state) return;
     AV.state.calc = {
       mode: AV.calc.mode, dir: AV.calc.dir, accountId: AV.calc.accountId,
+      balanceLinked: !!AV.calc.balanceLinked,
       rrMode: AV.calc.rrMode, rrCustom: AV.calc.rrCustom,
       inst: +($('#cInst')?.value || 0),
       bal: $('#cBal')?.value || '', lev: $('#cLev')?.value || '', risk: $('#cRisk')?.value || '',
@@ -1350,6 +1551,7 @@
     AV.calc.mode = c.mode === 'fx' ? 'fx' : 'crypto';
     AV.calc.dir = c.dir === 'short' ? 'short' : 'long';
     AV.calc.accountId = c.accountId || '';
+    AV.calc.balanceLinked = false;
     AV.calc.rrMode = ['1', '1.2', '1.5', '2', '3', '5', 'custom'].includes(String(c.rrMode)) ? String(c.rrMode) : '3';
     AV.calc.rrCustom = c.rrCustom || '';
     $$('#calcMode button').forEach((x) => x.classList.toggle('on', x.dataset.m === AV.calc.mode));
@@ -1358,16 +1560,29 @@
     const instSel = $('#cInst');
     if (instSel && Number.isInteger(c.inst) && instSel.options[c.inst]) instSel.value = String(c.inst);
     AV.setPrice();
-    if (typeof c.bal === 'string' && c.bal) AV.setVal('#cBal', c.bal);
+    const savedBalance = typeof c.bal === 'string' ? c.bal : c.bal == null ? '' : String(c.bal);
+    AV.setVal('#cBal', savedBalance);
     if (typeof c.lev === 'string' && c.lev) AV.setVal('#cLev', c.lev);
     if (typeof c.risk === 'string' && c.risk) AV.setVal('#cRisk', c.risk);
     if (typeof c.en === 'string' && c.en) AV.setVal('#cEn', c.en);
     if (typeof c.sl === 'string' && c.sl) AV.setVal('#cSl', c.sl);
     if (typeof c.tp === 'string' && c.tp) AV.setVal('#cTp', c.tp);
+    const account = (AV.state?.accounts || []).find((row) => row.id === AV.calc.accountId);
+    const missingAccount = !!AV.calc.accountId && !account;
+    if (!account) {
+      AV.calc.accountId = '';
+    } else {
+      const currentBalance = AV.calcAccountBalanceValue(account);
+      const legacyMatches = savedBalance === currentBalance ||
+        (savedBalance !== '' && currentBalance !== '' && Number(savedBalance) === Number(currentBalance));
+      AV.calc.balanceLinked = c.balanceLinked === true || (typeof c.balanceLinked !== 'boolean' && legacyMatches);
+      if (AV.calc.balanceLinked) AV.setVal('#cBal', currentBalance);
+    }
     if (!AV.pnum($('#cEn')?.value)) AV.autoLv();
     AV.syncCalcRRUI();
     AV.renderCalcPortfolios();
     AV.calcResult();
+    if (missingAccount) AV.saveCalcState();
   };
   AV.fillInst = (withQuotes = true) => {
     const list = AV.INST[AV.calc.mode];
@@ -1589,7 +1804,10 @@
       AV.saveCalcState();
     }));
     const persist = AV.debounce(() => AV.saveCalcState(), 400);
-    ['#cBal', '#cLev', '#cRisk', '#cEn', '#cSl', '#cTp'].forEach((i) => $(i)?.addEventListener('input', () => { AV.calcResult(); AV.calcTargets(); persist(); }));
+    ['#cBal', '#cLev', '#cRisk', '#cEn', '#cSl', '#cTp'].forEach((i) => $(i)?.addEventListener('input', () => {
+      if (i === '#cBal') AV.calc.balanceLinked = false;
+      AV.calcResult(); AV.calcTargets(); persist();
+    }));
     $('#cAuto')?.addEventListener('click', () => { AV.autoLv(true); AV.calcTargets(); AV.saveCalcState(); });
     $('#cSize')?.addEventListener('click', () => { AV.suggestSize(); AV.calcTargets(); });
     $('#addAvg')?.addEventListener('click', () => { AV.addAvgRow(); AV.saveCalcState(); });
@@ -1625,7 +1843,7 @@
       AV.saveCalcState();
     }, 250));
     $('#cReset')?.addEventListener('click', () => {
-      AV.calc.accountId = ''; AV.calc.rrMode = '3'; AV.calc.rrCustom = '';
+      AV.calc.accountId = ''; AV.calc.balanceLinked = false; AV.calc.rrMode = '3'; AV.calc.rrCustom = '';
       if (AV.state) delete AV.state.calc;
       AV.setVal('#cBal', '1000'); AV.setVal('#cLev', '50'); AV.setVal('#cRisk', '1');
       AV.setVal('#cEn', ''); AV.setVal('#cSl', ''); AV.setVal('#cTp', '');
@@ -2409,7 +2627,10 @@
       if (!acc) return;
       const val = AV.pnum(el.value);
       if (startEl) acc.start = Math.max(0, val);
-      else if (balEl) acc.balance = Math.max(0, val);
+      else if (balEl) {
+        acc.balance = Math.max(0, val);
+        AV.syncCalcAccountBalance(id);
+      }
       else if (unitEl) {
         if (el.value === 'lots' && !(AV.pnum(acc.contractSize) > 0)) {
           acc.sizeUnit = 'lots';
@@ -2436,7 +2657,9 @@
       const del = e.target.closest('[data-acc-del]');
       if (del) {
         AV.confirm({ title: 'Usunąć konto?', text: 'Transakcje przypisane do tego konta zostaną w dzienniku, ale przestaną wchodzić do statystyk.', confirmLabel: 'Usuń', danger: true, onConfirm: () => {
-          AV.state.accounts = AV.state.accounts.filter((a) => a.id !== del.dataset.accDel);
+          const deletedId = del.dataset.accDel;
+          AV.state.accounts = AV.state.accounts.filter((a) => a.id !== deletedId);
+          AV.syncCalcAccountBalance(deletedId);
           AV.saveNow(); AV.renderAll(); AV.toast('Konto usunięte');
         } });
         return;
@@ -2457,7 +2680,10 @@
       AV.confirm({ title: 'Usunąć wpłatę/wypłatę?', text: 'Usunięcie zmieni saldo konta i zestawienie PIT-38.', confirmLabel: 'Usuń', danger: true, onConfirm: () => {
         AV.state.flows = AV.state.flows.filter((x) => x.id !== f.id);
         const acc = AV.state.accounts.find((a) => a.name === f.account);
-        if (acc) acc.balance = AV.num(acc.balance) + (f.type === 'Wpłata' ? -AV.num(f.amount) : AV.num(f.amount));
+        if (acc) {
+          acc.balance = AV.num(acc.balance) + (f.type === 'Wpłata' ? -AV.num(f.amount) : AV.num(f.amount));
+          AV.syncCalcAccountBalance(acc.id);
+        }
         AV.saveNow(); AV.renderFlows(); AV.renderAccounts(); AV.renderTax(); AV.renderSettings(); AV.toast('Usunięto');
       } });
     });
@@ -2523,7 +2749,10 @@
       };
       AV.state.flows.push(flow);
       const a = AV.state.accounts.find((x) => x.name === acc);
-      if (a) a.balance = AV.num(a.balance) + (type === 'Wpłata' ? amount : -amount);
+      if (a) {
+        a.balance = AV.num(a.balance) + (type === 'Wpłata' ? amount : -amount);
+        AV.syncCalcAccountBalance(a.id);
+      }
       AV.saveNow(); AV.closeModal(); AV.renderFlows(); AV.renderAccounts(); AV.renderTax(); AV.renderSettings(); AV.renderDashboard();
       if (Number(String(date).slice(0, 4)) !== AV.taxYear(AV.state)) {
         AV.toast(type + ' zapisana poza rokiem ' + AV.taxYear(AV.state) + ' — nie wejdzie do zestawienia PIT-38', 5000);

@@ -79,7 +79,7 @@ final class Schemas
     public static function inputDayPlan(): array
     {
         return self::input([
-            'date' => ['type' => 'string', 'pattern' => '^\\d{4}-\\d{2}-\\d{2}$'],
+            'date' => ['type' => 'string', 'pattern' => '^(?:global|\\d{4}-\\d{2}-\\d{2})$'],
             'planId' => [
                 'type' => 'string',
                 'minLength' => 1,

@@ -568,6 +568,30 @@ check('Kapitał: wpłata i wypłata', $tx['total'] === 2 && $tx['totals']['depos
 $propEngine = new PropChallengeService();
 $badges = new BadgesService($plans, $risk, $propEngine);
 $progress = $badges->progress($state);
+$globalPlanState = $state;
+$globalPlanState['plans']['global#badge-streak-regression'] = [
+    'id' => 'badge-streak-regression',
+    'date' => 'global',
+    'approvedAt' => 1,
+];
+$globalPlanProgress = $badges->progress($globalPlanState);
+$planStreakValue = static function (array $result): ?int {
+    foreach ($result['items'] ?? [] as $badge) {
+        if (($badge['id'] ?? '') === 'plan_streak') {
+            return (int) ($badge['value'] ?? 0);
+        }
+    }
+
+    return null;
+};
+check(
+    'Odznaki: zatwierdzony plan globalny nie zmienia streaku',
+    $planStreakValue($globalPlanProgress) === $planStreakValue($progress),
+    json_encode([
+        'before' => $planStreakValue($progress),
+        'after' => $planStreakValue($globalPlanProgress),
+    ])
+);
 check('Odznaki: katalog i poziomy', count($progress['items']) === 10 && $progress['summary']['maxLevels'] === 30);
 $first = $progress['items'][0];
 check('Odznaki: pierwszy wpis zdobyty', $first['id'] === 'first_trade' && $first['level'] >= 1 && $first['earnedAt'] !== null);

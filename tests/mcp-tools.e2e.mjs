@@ -327,6 +327,11 @@ async function main() {
   assert.equal(contextDefault.date, TODAY);
   await expectToolError(at, 'get_day_plan_history', { from: '2026-13-40' }, /YYYY-MM-DD/);
   await expectToolError(at, 'get_day_plan_compliance', { from: TODAY, to: WEEK_AGO }, /późniejs/);
+  const schemaDateError = /YYYY-MM-DD|String does not match the required pattern/;
+  await expectToolError(at, 'get_day_plan_history', { from: 'global' }, schemaDateError);
+  await expectToolError(at, 'get_day_plan_compliance', { from: 'global', to: TODAY }, schemaDateError);
+  await expectToolError(at, 'get_day_plan_compliance', { date: 'global' }, schemaDateError);
+  await expectToolError(at, 'get_day_plan_context', { date: 'global' }, schemaDateError);
   await expectToolError(at, 'get_day_plan_history', { limit: 500 });
 
   // =================================================================
@@ -780,6 +785,31 @@ async function main() {
     return proposal;
   };
 
+  const globalProposalRequest = {
+    operation: 'plan.create',
+    args: { date: 'global', markets: ['BTC'], bias: 'long', why: 'E2E proposed global plan' },
+    idempotencyKey: idem('propose-global-plan'),
+    expectedRevision: stateOf(a.userId).revision,
+  };
+  const globalPlanProposal = await pending('propose_change', globalProposalRequest);
+  const globalTargetMatch = /^plan:global#(.+)$/.exec(String(globalPlanProposal.target));
+  assert.ok(globalTargetMatch, `global plan target: ${globalPlanProposal.target}`);
+  const proposedGlobalPlanId = globalTargetMatch[1];
+  assert.equal(globalPlanProposal.preview.id, proposedGlobalPlanId);
+  const findPlan = (planId) => Object.values(stateA().plans || {})
+    .flatMap((plan) => Array.isArray(plan) ? plan : [plan])
+    .find((plan) => plan?.id === planId);
+  assert.equal(findPlan(proposedGlobalPlanId), undefined, 'proposed global plan must not persist before approval');
+  const globalPendingReplay = await call(at, 'propose_change', globalProposalRequest);
+  assert.equal(globalPendingReplay.duplicate, true);
+  assert.equal(globalPendingReplay.target, globalPlanProposal.target);
+  await approve(globalPlanProposal);
+  const globalApprovedReplay = await call(at, 'propose_change', globalProposalRequest);
+  assert.equal(globalApprovedReplay.status, 'approved');
+  assert.equal(globalApprovedReplay.target, globalPlanProposal.target);
+  assert.equal(findPlan(proposedGlobalPlanId)?.date, 'global');
+  assert.equal(findPlan(proposedGlobalPlanId)?.why, 'E2E proposed global plan');
+
   // --- 11.1. Transakcja: create → read → update → close ---
   const tradesBefore = stateA().trades.length;
   const tradeResult = await call(at, 'create_trade', {
@@ -1108,6 +1138,35 @@ async function main() {
   const approvedPlan = (await call(at, 'get_day_plan', { date: planDate })).plan;
   assert.equal(typeof approvedPlan.approvedAt, 'number');
 
+  const globalPlanWhy = 'E2E global plan ' + Date.now();
+  const globalPlanCreate = await call(at, 'create_day_plan', {
+    date: 'global', markets: ['BTC'], bias: 'long', why: globalPlanWhy,
+    levels: ['68000'], idempotencyKey: idem('global-plan-create'),
+  });
+  assert.equal(globalPlanCreate.applied, 'direct');
+  const globalPlanId = Object.values(stateA().plans || {})
+    .flatMap((plan) => Array.isArray(plan) ? plan : [plan])
+    .find((plan) => plan?.date === 'global' && plan.why === globalPlanWhy)?.id;
+  assert.ok(globalPlanId, 'global plan nie został odczytany');
+  const globalPlanRead = await call(at, 'get_day_plan', { date: 'global', planId: globalPlanId });
+  assert.equal(globalPlanRead.plan.date, 'global');
+  assert.equal(globalPlanRead.plan.why, globalPlanWhy);
+  const deleteGlobalPlan = await pending('delete_day_plan', {
+    date: 'global', planId: globalPlanId, idempotencyKey: idem('global-plan-delete'),
+  });
+  await approve(deleteGlobalPlan);
+  assert.equal((await call(at, 'get_day_plan', { date: 'global', planId: globalPlanId })).plan, null);
+  const globalPlanTrash = stateA().trash.find((row) => row.kind === 'plan' && row.record?.id === globalPlanId);
+  assert.ok(globalPlanTrash, 'global plan musi trafić do kosza');
+  const restoreGlobalPlan = await pending('restore_deleted_record', {
+    trashId: globalPlanTrash.id, idempotencyKey: idem('global-plan-restore'),
+  }, ['restored']);
+  await approve(restoreGlobalPlan);
+  const restoredGlobalPlan = (await call(at, 'get_day_plan', { date: 'global', planId: globalPlanId })).plan;
+  assert.equal(restoredGlobalPlan?.id, globalPlanId);
+  assert.equal(restoredGlobalPlan?.why, globalPlanWhy);
+  assert.equal(stateA().trash.some((row) => row.id === globalPlanTrash.id), false);
+
   // --- 11.6. Check-in ---
   const checkinDate = dayKey(-24);
   const checkin = await call(at, 'create_checkin', {
@@ -1178,6 +1237,14 @@ async function main() {
   assert.equal(deletePlan.applied, 'direct');
   await approve(deletePlan);
   assert.equal((await call(at, 'get_day_plan', { date: planDate })).plan, null);
+  const planTrash = stateA().trash.find((row) => row.kind === 'plan' && row.record?.id === draftPlan.id);
+  assert.ok(planTrash, 'daily plan musi trafić do kosza');
+  const restorePlan = await pending('restore_deleted_record', {
+    trashId: planTrash.id, idempotencyKey: idem('plan-restore'),
+  }, ['restored']);
+  await approve(restorePlan);
+  assert.equal((await call(at, 'get_day_plan', { date: planDate })).plan?.id, draftPlan.id);
+  assert.equal(stateA().trash.some((row) => row.id === planTrash.id), false);
 
   const deleteTrade = await pending('delete_trade', {
     tradeId, idempotencyKey: idem('trade-delete'),

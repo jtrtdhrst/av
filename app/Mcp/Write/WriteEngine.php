@@ -1092,13 +1092,13 @@ final class WriteEngine
         bool $allowExistingPreparedTarget = false
     ): array
     {
-        $date = $this->dateKey($args['date'] ?? null);
+        $date = $this->planDateKey($args['date'] ?? null);
         $plans = is_array($state['plans'] ?? null) ? $state['plans'] : [];
         $id = '';
         $existingKey = null;
         if ($preparedTarget !== null) {
-            if (preg_match('/^plan:(\d{4}-\d{2}-\d{2})(?:#(pl_[a-f0-9]{12}))?$/', $preparedTarget, $match) !== 1
-                || !Dates::isValidKey($match[1])
+            if (preg_match('/^plan:(global|\d{4}-\d{2}-\d{2})(?:#(pl_[a-f0-9]{12}))?$/', $preparedTarget, $match) !== 1
+                || ($match[1] !== 'global' && !Dates::isValidKey($match[1]))
                 || (array_key_exists('date', $args) && $date !== $match[1])) {
                 throw new WriteException('invalid_proposal_target', 'Cel propozycji planu nie odpowiada podglądowi.');
             }
@@ -1130,7 +1130,7 @@ final class WriteEngine
 
     private function planUpdate(array $state, array $args): array
     {
-        $date = $this->dateKey($args['date'] ?? null);
+        $date = $this->planDateKey($args['date'] ?? null);
         $plans = is_array($state['plans'] ?? null) ? $state['plans'] : [];
         $entry = $this->resolvePlan($state, $date, $args['planId'] ?? null);
         if ($entry === null) {
@@ -1151,7 +1151,7 @@ final class WriteEngine
 
     private function planApprove(array $state, array $args): array
     {
-        $date = $this->dateKey($args['date'] ?? null);
+        $date = $this->planDateKey($args['date'] ?? null);
         $plans = is_array($state['plans'] ?? null) ? $state['plans'] : [];
         $entry = $this->resolvePlan($state, $date, $args['planId'] ?? null);
         if ($entry === null) {
@@ -1168,7 +1168,7 @@ final class WriteEngine
 
     private function planDelete(array $state, array $args): array
     {
-        $date = $this->dateKey($args['date'] ?? null);
+        $date = $this->planDateKey($args['date'] ?? null);
         $plans = is_array($state['plans'] ?? null) ? $state['plans'] : [];
         $entry = $this->resolvePlan($state, $date, $args['planId'] ?? null);
         if ($entry === null) {
@@ -1929,7 +1929,7 @@ final class WriteEngine
                 break;
             case 'plan':
                 $date = (string) ($record['date'] ?? '');
-                if (!Dates::isValidKey($date)) {
+                if ($date !== 'global' && !Dates::isValidKey($date)) {
                     throw new WriteException('restore_conflict', 'Data planu w koszu jest nieprawidłowa.', 409);
                 }
                 $record['id'] = trim((string) ($record['id'] ?? '')) ?: $date;
@@ -2398,6 +2398,12 @@ final class WriteEngine
         }
 
         return $id;
+    }
+
+    private function planDateKey(mixed $value): string
+    {
+        $text = trim((string) ($value ?? ''));
+        return $text === 'global' ? 'global' : $this->dateKey($value);
     }
 
     private function dateKey(mixed $value): string

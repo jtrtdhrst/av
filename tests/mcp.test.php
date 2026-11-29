@@ -456,6 +456,42 @@ try {
         json_encode($saved['plans'][$today] ?? null)
     );
 
+    $globalPlanWhy = 'Propozycja planu globalnego';
+    $globalProposal = $builder->saveDayPlan($userA, [
+        'date' => 'global',
+        'market' => 'BTC',
+        'why' => $globalPlanWhy,
+        'idempotencyKey' => 'idem-plan-global-proposal',
+    ], 'test-client');
+    $globalTargetId = preg_match('/^plan:global#(.+)$/', (string) ($globalProposal['target'] ?? ''), $targetMatch) === 1
+        ? $targetMatch[1]
+        : '';
+    $beforeGlobalApprovalRow = $db->queryOne('SELECT state FROM user_states WHERE user_id = ?', [$userA]);
+    $beforeGlobalApproval = json_decode((string) $beforeGlobalApprovalRow['state'], true);
+    $preApprovalGlobalMatches = array_values(array_filter(
+        DayPlanRecords::forDate($beforeGlobalApproval, 'global'),
+        static fn (array $record): bool => $record['id'] === $globalTargetId
+    ));
+    $service->approve($userA, $globalProposal['proposalId'], $userA);
+    $globalPlanRow = $db->queryOne('SELECT state FROM user_states WHERE user_id = ?', [$userA]);
+    $saved = json_decode((string) $globalPlanRow['state'], true);
+    $globalPlanRecords = DayPlanRecords::forDate($saved, 'global');
+    $globalPlanMatches = array_values(array_filter(
+        $globalPlanRecords,
+        static fn (array $record): bool => $record['id'] === $globalTargetId
+    ));
+    check(
+        '10a0. proposal planu globalnego czeka na approval i zapisuje się po zatwierdzeniu',
+        $globalTargetId !== ''
+        && $globalProposal['target'] === 'plan:global#' . $globalTargetId
+        && $preApprovalGlobalMatches === []
+        && count($globalPlanMatches) === 1
+        && ($globalPlanMatches[0]['date'] ?? '') === 'global'
+        && ($globalPlanMatches[0]['plan']['why'] ?? '') === $globalPlanWhy
+        && ($globalPlanMatches[0]['plan']['market'] ?? '') === 'BTC',
+        json_encode(['target' => $globalProposal['target'] ?? null, 'plans' => $globalPlanRecords])
+    );
+
     $primaryPlanId = (string) $saved['plans'][$today]['id'];
     $saved['plans'][$today . '#plan-eth'] = [
         'id' => 'plan-eth', 'date' => $today, 'market' => 'ETH', 'markets' => ['ETH'],
@@ -490,7 +526,7 @@ try {
     $saved = json_decode((string) $row['state'], true);
     check(
         '10c. zatwierdzenie propozycji zachowuje drugi plan',
-        count($saved['plans']) === 2
+        count(DayPlanRecords::forDate($saved, $today)) === 2
         && ($saved['plans'][$today]['id'] ?? '') === $primaryPlanId
         && ($saved['plans'][$today]['why'] ?? '') === 'Zmiana wskazanego planu'
         && ($saved['plans'][$today . '#plan-eth']['id'] ?? '') === 'plan-eth',
@@ -570,6 +606,89 @@ try {
         && ($savedPlan['market'] ?? '') === 'SOL'
         && $targetDate === $proposalDate,
         json_encode(['target' => $preview['target'], 'saved' => $savedPlan])
+    );
+
+    // 10d1. Direct plan CRUD, kosz i restore obsługują globalny plan.
+    $globalCreate = $writeEngine->apply($userA, $saved, 'plan.create', [
+        'date' => 'global', 'market' => 'BTC', 'bias' => 'long', 'why' => 'MCP global lifecycle',
+    ]);
+    $globalState = $globalCreate['state'];
+    $globalPlanId = (string) ($globalCreate['after']['id'] ?? '');
+    $globalRecords = DayPlanRecords::forDate($globalState, 'global');
+    $globalRecordsForId = array_values(array_filter(
+        $globalRecords,
+        static fn (array $record): bool => ($record['id'] ?? '') === $globalPlanId
+    ));
+    $globalUpdate = $writeEngine->apply($userA, $globalState, 'plan.update', [
+        'date' => 'global', 'planId' => $globalPlanId, 'changes' => ['why' => 'MCP global updated'],
+    ]);
+    $globalApprove = $writeEngine->apply($userA, $globalUpdate['state'], 'plan.approve', [
+        'date' => 'global', 'planId' => $globalPlanId,
+    ]);
+    $globalDelete = $writeEngine->apply($userA, $globalApprove['state'], 'plan.delete', [
+        'date' => 'global', 'planId' => $globalPlanId,
+    ]);
+    $globalTrashId = (string) ($globalDelete['result']['trashId'] ?? '');
+    $globalTrashItem = null;
+    foreach (($globalDelete['state']['trash'] ?? []) as $item) {
+        if (($item['id'] ?? '') === $globalTrashId) {
+            $globalTrashItem = $item;
+            break;
+        }
+    }
+    check(
+        '10d1. global plan create/update/approve/delete trafia do kosza',
+        $globalPlanId !== ''
+        && count($globalRecordsForId) === 1
+        && ($globalRecordsForId[0]['date'] ?? '') === 'global'
+        && ($globalUpdate['after']['why'] ?? '') === 'MCP global updated'
+        && !empty($globalApprove['after']['approvedAt'])
+        && !array_filter(
+            DayPlanRecords::forDate($globalDelete['state'], 'global'),
+            static fn (array $record): bool => ($record['id'] ?? '') === $globalPlanId
+        )
+        && ($globalTrashItem['kind'] ?? '') === 'plan'
+        && ($globalTrashItem['record']['date'] ?? '') === 'global',
+        json_encode(['id' => $globalPlanId, 'trash' => $globalTrashItem])
+    );
+
+    $conflictState = $globalDelete['state'];
+    $conflictKey = 'global#e2e-conflict-' . $globalPlanId;
+    $conflictState['plans'][$conflictKey] = [
+        'id' => $globalPlanId, 'date' => 'global', 'market' => 'ETH', 'bias' => 'short',
+    ];
+    $globalRestoreConflict = 'none';
+    try {
+        $writeEngine->apply($userA, $conflictState, 'restore.record', ['trashId' => $globalTrashId]);
+    } catch (\AlphaVault\Mcp\Write\WriteException $error) {
+        $globalRestoreConflict = $error->errorCode;
+    }
+    $trashPreservedOnConflict = count(array_filter(
+        $conflictState['trash'] ?? [],
+        static fn (array $item): bool => ($item['id'] ?? '') === $globalTrashId
+    )) === 1;
+    check(
+        '10d2. global restore odrzuca kolizję ID i zachowuje kosz',
+        $globalRestoreConflict === 'restore_conflict' && $trashPreservedOnConflict,
+        $globalRestoreConflict
+    );
+    unset($conflictState['plans'][$conflictKey]);
+    $globalRestore = $writeEngine->apply($userA, $conflictState, 'restore.record', ['trashId' => $globalTrashId]);
+    $restoredGlobalRecords = DayPlanRecords::forDate($globalRestore['state'], 'global');
+    $restoredGlobalRecordsForId = array_values(array_filter(
+        $restoredGlobalRecords,
+        static fn (array $record): bool => ($record['id'] ?? '') === $globalPlanId
+    ));
+    check(
+        '10d3. global plan przywraca się z kosza',
+        count($restoredGlobalRecordsForId) === 1
+        && ($restoredGlobalRecordsForId[0]['id'] ?? '') === $globalPlanId
+        && ($restoredGlobalRecordsForId[0]['plan']['why'] ?? '') === 'MCP global updated'
+        && !array_filter(
+            $globalRestore['state']['trash'] ?? [],
+            static fn (array $item): bool => ($item['id'] ?? '') === $globalTrashId
+        ),
+        json_encode($restoredGlobalRecords)
     );
 
     // 10e. Hash i diff write_op obejmują także zmiany uboczne poza rekordem.

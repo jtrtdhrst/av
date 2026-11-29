@@ -54,7 +54,7 @@ npm ci
 npm test                 # API: SL/source także przez kosz, data/closedAt, legacy close, fixture cleanup i no-op revision/updatedAt
 npm run test:prop        # silnik prop challenge: 27 scenariuszy
 npm run test:router      # adresy podstron (hash routing): 18 scenariuszy
-npm run test:ui          # UI: Akademia bez karty konsultacji (live pełnej szerokości), skrót pulpitu zachowuje wydarzenie, przypomnienia, rezerwację i Dziennik; wiele planów, statusy realizacji, wymagany SL, API round-trip i fixture cleanup
+npm run test:ui          # UI: Akademia bez karty konsultacji (live pełnej szerokości), skrót pulpitu zachowuje wydarzenie, przypomnienia, rezerwację i Dziennik; wiele planów oraz kosz/przywracanie, statusy realizacji, linked/manual saldo kalkulatora, sizing oracle, puste Daily Risk, granice 7/30/90/All, mobile smoke 390×844 (pulpit/kalkulator/statystyki), wymagany SL, API round-trip i fixture cleanup
 npm run test:tax         # PIT-38: 8 scenariuszy (MySQL + UI)
 npm run test:isolation   # izolacja użytkowników: 9 scenariuszy
 npm run test:pwa         # PWA mobile: manifest, offline, brak przepełnienia 390/1024 px
@@ -66,9 +66,9 @@ npm run test:demo-state  # daty fixture demo: 15 scenariuszy
 npm run test:roles       # rola: login + cron recheck: 18 scenariuszy
 npm run test:wearables   # urządzenia zdrowotne API + UI: 42 scenariusze
 npm run test:mcp          # MCP 3.2: OAuth, 79 narzędzi w jednym zakresie, create→delete→restore (MySQL + PHP)
-npm run test:mcp:tools    # MCP: 79/79 wywołań, no-op bez rewizji, zamrożony snapshot, revision replay i redakcja screenów
-npm run test:mcp:write    # MCP: klucze idempotencji 8–120 znaków, stabilne hashe screenów, legacy close, kosz, precyzja i redakcja
-npm run test:mcp:contract # MCP: selektory, statusy i zgodność planów, filtry statystyk oraz checklisty
+npm run test:mcp:tools    # MCP: 79/79 wywołań, globalny proposed create i direct create/read/delete/restore, ścisłe daty, no-op bez rewizji, zamrożony snapshot, revision replay i redakcja screenów
+npm run test:mcp:write    # MCP: klucze idempotencji 8–120 znaków, stabilne hashe screenów, przygotowany target planu globalnego i ścisła domena dat, legacy close, kosz, precyzja i redakcja
+npm run test:mcp:contract # MCP: selektory/statusy i zgodność planów, filtry statystyk oraz checklisty
 npm run test:mcp:login    # mock Discord: rola, brak roli, duplikat konta
 npm run test:mcp:ui       # panel propozycji: diff, kod do rozmowy, approve, reject, reload
 npm run test:mcp:prop     # parytet PHP ↔ JS silnika prop challenge

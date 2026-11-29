@@ -83,6 +83,11 @@ final class WriteSchemas
         return ['type' => 'string', 'pattern' => '^\\d{4}-\\d{2}-\\d{2}$', 'description' => 'Data w Europe/Warsaw, YYYY-MM-DD. Bez daty użyta jest dzisiejsza.'];
     }
 
+    private static function planDate(): array
+    {
+        return ['type' => 'string', 'pattern' => '^(?:global|\\d{4}-\\d{2}-\\d{2})$', 'description' => 'Data planu w Europe/Warsaw (YYYY-MM-DD) albo globalny plan.'];
+    }
+
     private static function tradeId(): array
     {
         return ['type' => 'string', 'minLength' => 1, 'maxLength' => 128];
@@ -240,7 +245,7 @@ final class WriteSchemas
     public static function inputCreateDayPlan(): array
     {
         return self::tool(['idempotencyKey'], self::baseWithRevision() + [
-            'date' => self::date(),
+            'date' => self::planDate(),
             'market' => self::text(200),
             'markets' => self::strings(12, 40),
             'bias' => ['type' => 'string', 'enum' => ['long', 'short', 'neutral', 'none']],
@@ -274,7 +279,7 @@ final class WriteSchemas
     public static function inputUpdateDayPlan(): array
     {
         return self::tool(['changes', 'idempotencyKey'], self::baseWithRevision() + [
-            'date' => self::date(),
+            'date' => self::planDate(),
             'planId' => self::text(128),
             'changes' => self::changes('Pola planu: market, markets, bias, why, levels, ifMain, thenMain, ifAlt, thenAlt, risk, maxTrades, until, notDo.'),
         ]);
@@ -282,12 +287,12 @@ final class WriteSchemas
 
     public static function inputApproveDayPlan(): array
     {
-        return self::tool(['idempotencyKey'], self::baseWithRevision() + ['date' => self::date(), 'planId' => self::text(128)]);
+        return self::tool(['idempotencyKey'], self::baseWithRevision() + ['date' => self::planDate(), 'planId' => self::text(128)]);
     }
 
     public static function inputDeleteDayPlan(): array
     {
-        return self::tool(['idempotencyKey'], self::baseWithRevision() + ['date' => self::date(), 'planId' => self::text(128)]);
+        return self::tool(['idempotencyKey'], self::baseWithRevision() + ['date' => self::planDate(), 'planId' => self::text(128)]);
     }
 
     // ------------------------------------------------------------------

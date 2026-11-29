@@ -246,6 +246,9 @@ final class DayPlanService
         $items = [];
         foreach ($this->plans($state) as $plan) {
             $date = (string) ($plan['date'] ?? '');
+            if ($date === 'global') {
+                continue;
+            }
             if ($fromKey !== null && $date < $fromKey) {
                 continue;
             }
@@ -298,6 +301,9 @@ final class DayPlanService
         $market = strtoupper(trim((string) $market));
         $plansByDate = [];
         foreach (DayPlanRecords::all($state) as $record) {
+            if ($record['date'] === 'global') {
+                continue;
+            }
             if ($planId !== '' && $record['id'] !== $planId) {
                 continue;
             }
