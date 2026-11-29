@@ -775,10 +775,10 @@ try {
   await page.selectOption('#planSelect', firstPlanId);
   await page.waitForFunction((id) => AV.planId === id, firstPlanId);
   const deletePlanVisibleMobile = await page.locator('#deletePlan').isVisible();
-  await page.click('#deletePlan');
-  await page.waitForSelector('#gModal.on');
   const latestDraftWhy = 'E2E latest unsaved plan draft';
   await page.fill('#planWhy', latestDraftWhy);
+  await page.click('#deletePlan');
+  await page.waitForSelector('#gModal.on');
   await page.click('#gConfirmOk');
   await page.waitForFunction(async (id) => {
     const response = await fetch('/api/state', { cache: 'no-store' });
