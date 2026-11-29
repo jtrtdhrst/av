@@ -899,6 +899,8 @@ try {
 
   // kalkulator
   await page.click('.navg button[data-v="kalk"]');
+  // Use a funded account: sizing must stay empty when no positive balance exists.
+  await page.selectOption('#cPortfolio', 'acc1');
   await page.waitForFunction(() => document.querySelector('#rMain')?.textContent !== '—', null, { timeout: 15000 });
   const calc = await page.locator('#rMain').innerText();
   const levWarn = await page.locator('#levWarn').isVisible();
