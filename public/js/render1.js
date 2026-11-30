@@ -325,11 +325,15 @@
     }
     AV.$$('#planSeg button').forEach((b) => b.classList.toggle('on', b.dataset.day === 'global' ? key === 'global' : b.dataset.day === 'hist' ? !!AV.ui.planHistOpen : b.dataset.day === '0' ? key === AV.dateKey(new Date()) : key === AV.dateKey(AV.addDays(new Date(), -1))));
     // Nie nadpisuj formularza, w którym użytkownik właśnie pisze (np. render po notowaniach).
+    // Chroń też szkic po utracie fokusu, zanim autosave zdąży go zapisać.
     const editor = $('#planEditor');
     const active = document.activeElement;
     const editing = !!(editor && active && active !== document.body && editor.contains(active) &&
       !['planSelect', 'addPlan'].includes(active.id));
-    if (force || !editing) {
+    const dirty = AV._planDirty;
+    const draftPending = !!(dirty && dirty.key === key && dirty.id === (p.id || null));
+    if (force) AV._planDirty = null;
+    if (force || (!editing && !draftPending)) {
       AV.syncPlanMarket(p);
       $$('#planBias .chip').forEach((c) => c.classList.toggle('on', c.dataset.b === p.bias));
       AV.setVal('#planWhy', p.why || '');

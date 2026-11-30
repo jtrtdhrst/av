@@ -349,6 +349,7 @@
     const p = AV.readPlanForm();
     AV.planId = p.id;
     AV.storePlan(AV.state, p);
+    AV._planDirty = null;
     AV.save();
     if (AV.updatePlanDeleteButton) AV.updatePlanDeleteButton();
     AV.renderPlanSide();
@@ -534,6 +535,9 @@
         if (AV.ui.planHistOpen) $('#planHistoryCard')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
       } else {
         AV.ui.planHistOpen = false;
+        clearTimeout(AV._planAutosaveTimer);
+        AV._planAutosaveTimer = null;
+        AV._planDirty = null;
         AV.planDate = b.dataset.day === 'global' ? 'global' : b.dataset.day === '0' ? AV.dateKey(new Date()) : AV.dateKey(AV.addDays(new Date(), -1));
         AV.planId = null;
         AV.renderPlan();
@@ -632,6 +636,7 @@
       AV.savePlanDraft();
     });
     $('#planEditor')?.addEventListener('input', () => {
+      AV._planDirty = { key: AV.planDate, id: AV.planId || null };
       clearTimeout(AV._planAutosaveTimer);
       AV._planAutosaveTimer = setTimeout(() => {
         AV._planAutosaveTimer = null;
@@ -680,6 +685,9 @@
     document.addEventListener('click', (e) => {
       const el = e.target.closest('[data-plan-open]');
       if (!el) return;
+      clearTimeout(AV._planAutosaveTimer);
+      AV._planAutosaveTimer = null;
+      AV._planDirty = null;
       AV.planDate = el.dataset.planOpen;
       AV.planId = el.dataset.planId || null;
       AV.ui.planHistOpen = false;
@@ -978,7 +986,15 @@
       updateHint();
     });
     $('#ctPctCustom', body).addEventListener('input', (e) => {
-      if (e.target.value.trim()) $$('#ctPct .chip', body).forEach((c) => c.classList.remove('on'));
+      const hasCustom = !!e.target.value.trim();
+      $$('#ctPct .chip', body).forEach((c) => c.classList.toggle('on', !hasCustom && c.dataset.pct === '100'));
+      updateHint();
+    });
+    $('#ctPctCustom', body).addEventListener('blur', (e) => {
+      const raw = e.target.value.trim();
+      if (!raw) return;
+      const parsed = Number(raw.replace(',', '.'));
+      e.target.value = String(Number.isFinite(parsed) ? Math.min(100, Math.max(1, parsed)) : 1);
       updateHint();
     });
     let moveBe = false;
@@ -2620,6 +2636,11 @@
       const name = $('#accName').value.trim();
       const start = AV.pnum($('#accStart').value);
       if (!name) { AV.toast('Podaj nazwę konta'); return; }
+      if (AV.state.accounts.some((account) => String(account.name || '').trim().toLowerCase() === name.toLowerCase())) {
+        AV.toast('Konto o tej nazwie już istnieje');
+        $('#accName').focus();
+        return;
+      }
       const sizeUnit = $('#accSizeUnit')?.value || 'units';
       const contractSize = AV.pnum($('#accContractSize')?.value);
       if (sizeUnit === 'lots' && !(contractSize > 0)) {

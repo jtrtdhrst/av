@@ -62,7 +62,7 @@ Legenda:
 | Zatwierdzenie planu | ✅ | wymaga rynku, kierunku, uzasadnienia i co najmniej jednego poziomu; timestamp i potwierdzenie zapisu w MySQL |
 | Zgodność transakcji z planem | ✅ | liczona po dacie, parze i kierunku (`planMatchesTrade`); sam setup nie wystarcza |
 | Kopiuj z wczoraj | ✅ | natychmiastowy zapis w MySQL |
-| Autosave szkicu | ✅ | debounce 700 ms; błąd zapisu pokazany toastem |
+| Autosave szkicu | ✅ | debounce 700 ms; błąd zapisu pokazany toastem; render w tle nie nadpisuje szkicu po utracie fokusu, zanim autosave go zapisze |
 | Trwały zapis w MySQL | ✅ | każdy plan ma własny identyfikator i rynek w `user_states.state.plans`; przeładowanie odtwarza wiele planów tej samej daty |
 | Dziś/Wczoraj/Globalnie/Historia | ✅ | „Globalnie” przechowuje scenariusze długoterminowe bez przypisania do dnia; trwały zapis i powrót po przeładowaniu |
 | Kafelki planów globalnych | ✅ | siatka planów w zakładce „Globalnie” z podglądem rynku, kierunku, poziomów i statusu; kliknięcie otwiera plan w edytorze |
@@ -94,7 +94,7 @@ Legenda:
 | Weryfikacja źródła danych | ✅ | `source` przesłane przez klienta nie omija wymogu SL; import waliduje każdy zmapowany rekord i może zachować brak SL tylko wtedy, gdy giełda go nie dostarczyła |
 | Atomowość i czas importu | ✅ | rollback obejmuje batch połączenia, stan, rewizję i markery; CI pokrywa 501 rekordów, źródłowe `closedAt` i UTC `importedAt`; limit stron lub brak kursora OKX nie kończą się częściowym sukcesem |
 | Usunięcie transakcji | ✅ | potwierdzenie, kopia rekordu w `state.trash` (wymagane przez `TradeRules`), zapis w MySQL i rollback przy błędzie |
-| Zamknięcie otwartej pozycji | ✅ | cena wyjścia lub wynik ręczny, R, czas trwania; częściowe TP 25/50/75/100% albo własny procent wpisany obok presetów (1–100%), zabezpieczenie SL na wejściu (BE) — SL równy wejściu jest poprawny, wcześniejsze zamknięcie; każda część trafia do `partials`, wynik jest przeliczany przy korekcie, a jawny `resultOverride` zastępuje sumę; pominięte MFE zachowuje pomiar, jawne `null` go czyści |
+| Zamknięcie otwartej pozycji | ✅ | cena wyjścia lub wynik ręczny, R, czas trwania; częściowe TP 25/50/75/100% albo własny procent wpisany obok presetów (1-100%, wartość jest ograniczana do tego zakresu, a wyczyszczenie pola wraca do 100%), zabezpieczenie SL na wejściu (BE) - SL równy wejściu jest poprawny, wcześniejsze zamknięcie; każda część trafia do `partials`, wynik jest przeliczany przy korekcie, a jawny `resultOverride` zastępuje sumę; pominięte MFE zachowuje pomiar, jawne `null` go czyści |
 | Eksport CSV | ✅ | średnik + BOM (Excel PL) |
 | Import CSV z giełdy | ✅ | parser WEEX/OKX/BingX/Bybit/MT, podgląd, deduplikacja; pomija wiersz bez PnL i bez danych do jego wyliczenia; MAE/MFE, opłaty i czas pozostają puste, gdy źródło ich nie zawiera |
 | Tryb ochronny (limit strat) | ✅ | blokada, countdown, obejście z powodem |
@@ -305,7 +305,7 @@ Poświadczenia są szyfrowane po stronie serwera (`INTEGRATIONS_KEY`) i nigdy ni
 | Personalizacja (rynki, akcent, strefa, godziny) | ✅ | |
 | Wyłącznik bezpieczeństwa | ✅ | limit strat, limit dzienny, czas blokady, wymóg powodu |
 | 3 zasady + punkty checklisty | ✅ | własny punkt checklisty |
-| Konta i kapitał | ✅ | dodawanie/usuwanie, włączanie do statystyk (bez ukrywania transakcji z list i szczegółów), edycja kapitału startowego i bieżącego salda bezpośrednio w tabeli; kolumna „Saldo” ma poszerzoną, czytelną szerokość |
+| Konta i kapitał | ✅ | dodawanie/usuwanie, unikalna nazwa konta bez względu na wielkość liter i otaczające spacje (duplikat jest odrzucany), włączanie do statystyk (bez ukrywania transakcji z list i szczegółów), edycja kapitału startowego i bieżącego salda bezpośrednio w tabeli; kolumna „Saldo” ma poszerzoną, czytelną szerokość |
 | Wpłaty/wypłaty | ✅ | saldo + PIT |
 | Odznaki | ✅ | 8 progów liczbowych z realnych danych; licznik „X z 8” i poziom wyliczane z liczby zdobytych; data zdobycia lub pozostała wartość w podpowiedzi |
 | Bezpieczeństwo i dane | ✅ | prawdziwa sesja serwerowa, wylogowanie, eksport, usunięcie konta; bez deklaracji 2FA i listy sesji |

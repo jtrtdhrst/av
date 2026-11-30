@@ -768,6 +768,24 @@ try {
   await page.selectOption('#planMarketSelect', 'ETH');
   await page.waitForTimeout(200);
 
+  // plan: render w tle nie może nadpisać szkicu po utracie fokusu
+  await page.selectOption('#planSelect', firstPlanId);
+  await page.waitForFunction((id) => AV.planId === id, firstPlanId);
+  const draftMarker = 'E2E plan draft render ' + Date.now();
+  const draftKept = await page.evaluate((marker) => {
+    const input = document.querySelector('#planWhy');
+    input.value = marker;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    clearTimeout(AV._planAutosaveTimer);
+    AV._planAutosaveTimer = null;
+    document.activeElement?.blur();
+    AV.renderPlan();
+    return { value: document.querySelector('#planWhy').value, dirty: !!AV._planDirty };
+  }, draftMarker);
+  log('plan: render w tle nie nadpisuje niezapisanego szkicu',
+    draftKept.value === draftMarker && draftKept.dirty, JSON.stringify({ expected: draftMarker, ...draftKept }));
+  await page.evaluate(() => AV.savePlanDraft());
+
   // plan: kosz, konflikt ID i przywracanie (mobile viewport)
   await page.setViewportSize({ width: 390, height: 844 });
   const globalPlanId = await page.evaluate((why) =>
@@ -1673,6 +1691,97 @@ try {
     return { value: AV.state.accounts.find((a) => a.id === 'acc1').balance, total: AV.totalCapital(AV.state) };
   });
   log('konto: edycja salda zapisuje portfel', balEdit.value === 2000 && balEdit.total >= 2000, JSON.stringify(balEdit));
+
+  // konto: duplikat nazwy, tworzenie, wpłata i usuwanie przez UI
+  const accountsBefore = await page.evaluate(() => ({
+    count: AV.state.accounts.length,
+    name: AV.state.accounts[0]?.name || ''
+  }));
+  await page.click('#addAcc');
+  await page.fill('#accName', '  ' + accountsBefore.name.toLowerCase() + '  ');
+  await page.fill('#accStart', '500');
+  await page.click('#saveAcc');
+  await page.waitForTimeout(250);
+  const duplicateAccount = await page.evaluate((count) => ({
+    count: AV.state.accounts.length,
+    open: getComputedStyle(document.querySelector('#accForm')).display !== 'none',
+    toast: document.querySelector('#toast')?.textContent || ''
+  }), accountsBefore.count);
+  log('konto: duplikat nazwy jest odrzucany niezależnie od wielkości liter',
+    duplicateAccount.count === accountsBefore.count && duplicateAccount.open && duplicateAccount.toast.includes('już istnieje'),
+    JSON.stringify(duplicateAccount));
+
+  const newAccountName = 'E2E Konto ' + Date.now();
+  await page.fill('#accName', newAccountName);
+  await page.fill('#accStart', '1000');
+  await page.click('#saveAcc');
+  await page.waitForFunction((name) => {
+    const account = AV.state.accounts.find((row) => row.name === name);
+    return !!account && (document.querySelector('#accBody')?.innerText || '').includes(name);
+  }, newAccountName, { timeout: 10000 });
+  const createdAccount = await page.evaluate((name) => {
+    const account = AV.state.accounts.find((row) => row.name === name);
+    return {
+      id: account?.id, balance: Number(account?.balance), start: Number(account?.start),
+      count: AV.state.accounts.length, row: (document.querySelector('#accBody')?.innerText || '').includes(name)
+    };
+  }, newAccountName);
+  log('konto: formularz tworzy konto z saldem startowym',
+    createdAccount.count === accountsBefore.count + 1 && createdAccount.balance === 1000 && createdAccount.start === 1000 && createdAccount.row,
+    JSON.stringify(createdAccount));
+
+  await page.click('#addFlow');
+  await page.waitForSelector('#flAcc', { timeout: 10000 });
+  await page.selectOption('#flAcc', newAccountName);
+  await page.fill('#flAmount', '250');
+  await page.fill('#flFiat', '1000');
+  await page.click('#flSave');
+  await page.waitForFunction((name) => Number(AV.state.accounts.find((row) => row.name === name)?.balance) === 1250, newAccountName, { timeout: 10000 });
+  const flowCreated = await page.evaluate((name) => {
+    const account = AV.state.accounts.find((row) => row.name === name);
+    const flow = AV.state.flows.find((row) => row.account === name);
+    return {
+      id: flow?.id, balance: Number(account?.balance), amount: Number(flow?.amount),
+      type: flow?.type, row: (document.querySelector('#flowBody')?.innerText || '').includes('250')
+    };
+  }, newAccountName);
+  log('konto: wpłata przez UI zwiększa saldo i trafia do historii',
+    flowCreated.balance === 1250 && flowCreated.amount === 250 && flowCreated.type === 'Wpłata' && flowCreated.row,
+    JSON.stringify(flowCreated));
+  await page.waitForFunction(async (name) => {
+    const response = await fetch('/api/state', { cache: 'no-store' });
+    if (!response.ok) return false;
+    const data = await response.json();
+    const account = (data.state?.accounts || []).find((row) => row.name === name);
+    return Number(account?.balance) === 1250 && (data.state?.flows || []).some((row) => row.account === name && Number(row.amount) === 250);
+  }, newAccountName, { timeout: 15000 });
+
+  await page.evaluate((id) => document.querySelector(`[data-flow-del="${id}"]`)?.click(), flowCreated.id);
+  await page.waitForSelector('#gModal.on', { timeout: 10000 });
+  await page.click('#gConfirmOk');
+  await page.waitForFunction((name) => {
+    const account = AV.state.accounts.find((row) => row.name === name);
+    return Number(account?.balance) === 1000 && !AV.state.flows.some((row) => row.account === name);
+  }, newAccountName, { timeout: 10000 });
+  await page.evaluate((id) => document.querySelector(`[data-acc-del="${id}"]`)?.click(), createdAccount.id);
+  await page.waitForSelector('#gModal.on', { timeout: 10000 });
+  await page.click('#gConfirmOk');
+  await page.waitForFunction((id) => !AV.state.accounts.some((row) => row.id === id), createdAccount.id, { timeout: 10000 });
+  await page.waitForFunction(async (id) => {
+    const response = await fetch('/api/state', { cache: 'no-store' });
+    if (!response.ok) return false;
+    const data = await response.json();
+    return !(data.state?.accounts || []).some((row) => row.id === id);
+  }, createdAccount.id, { timeout: 15000 });
+  const accountCleanup = await page.evaluate(({ count, id, name }) => ({
+    count: AV.state.accounts.length,
+    row: (document.querySelector('#accBody')?.innerText || '').includes(name),
+    account: AV.state.accounts.some((row) => row.id === id),
+    flow: AV.state.flows.some((row) => row.account === name)
+  }), { count: accountsBefore.count, id: createdAccount.id, name: newAccountName });
+  log('konto: usunięcie wpłaty i konta przywraca stan i czyści UI',
+    accountCleanup.count === accountsBefore.count && !accountCleanup.row && !accountCleanup.account && !accountCleanup.flow,
+    JSON.stringify(accountCleanup));
 
   // akademia
   await page.click('.navg button[data-v="akad"]');
@@ -2814,6 +2923,15 @@ try {
   }));
   log('pozycja: własny procent odznacza presety i aktualizuje podgląd',
     customHint.value === '40' && customHint.activePresets === 0 && customHint.hint.includes('zamykasz 40%'), JSON.stringify(customHint));
+  await page.fill('#ctPctCustom', '');
+  const clearedPct = await page.evaluate(() => ({
+    value: document.querySelector('#ctPctCustom').value,
+    preset: document.querySelector('#ctPct .chip.on')?.dataset.pct || '',
+    hint: document.querySelector('#ctHint').textContent
+  }));
+  log('pozycja: wyczyszczenie własnego procentu wraca do 100%',
+    clearedPct.value === '' && clearedPct.preset === '100' && clearedPct.hint.includes('zamykasz 100%'), JSON.stringify(clearedPct));
+  await page.fill('#ctPctCustom', '40');
   await page.fill('#ctExit', '110');
   await page.click('#ctSave');
   await page.waitForFunction((id) => {
@@ -2978,6 +3096,7 @@ try {
   log('wylogowanie czyści prywatny cache', !cacheAfterLogout.body && !cacheAfterLogout.state
     && !cacheAfterLogout.keys.some((key) => key.startsWith('alphavault.state.v2') || key.startsWith('alphavault.state.v3')),
     JSON.stringify(cacheAfterLogout.keys));
+  log('ui: brak nieprzechwyconych wyjątków JavaScript', pageErrors.length === 0, JSON.stringify(pageErrors.slice(0, 2)));
 } catch (err) {
   console.error('\nFAIL  test przerwany:', err.message);
   results.push({ name: 'test przerwany', ok: false, info: err.message });
