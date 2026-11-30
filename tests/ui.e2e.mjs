@@ -1108,6 +1108,33 @@ try {
   const entryAfterAuto = await page.inputValue('#cEn');
   log('kalkulator: cena wejścia pozostaje ręczna', entryAfterLive === '123.45' && entryAfterAuto === '123.45', JSON.stringify({ entryAfterLive, entryAfterAuto }));
 
+  // kalkulator: brak notowań nie blokuje auto SL/TP przy wpisanej cenie wejścia
+  const savedQuotes = await page.evaluate(() => {
+    const quotes = AV.instrumentQuotes;
+    AV.instrumentQuotes = {};
+    return quotes;
+  });
+  await page.click('#cAuto');
+  const noQuoteAuto = await page.evaluate(() => {
+    const en = AV.pnum(document.querySelector('#cEn').value);
+    const sl = AV.pnum(document.querySelector('#cSl').value);
+    const tp = AV.pnum(document.querySelector('#cTp').value);
+    return {
+      en, sl, tp,
+      ratio: Math.abs(tp - en) / Math.abs(en - sl),
+      toast: document.querySelector('#toast')?.textContent || ''
+    };
+  });
+  await page.evaluate(async (quotes) => {
+    AV.instrumentQuotes = quotes;
+    if (!Object.keys(quotes).length) await AV.loadInstrumentQuotes();
+    AV.setPrice();
+  }, savedQuotes);
+  log('kalkulator: bez notowań auto SL/TP liczy od wpisanej ceny wejścia',
+    noQuoteAuto.en === 123.45 && noQuoteAuto.sl > 0 && noQuoteAuto.sl < noQuoteAuto.en && noQuoteAuto.tp > noQuoteAuto.en &&
+      Math.abs(noQuoteAuto.ratio - 3) < 0.2 && /Brak notowań/.test(noQuoteAuto.toast),
+    JSON.stringify(noQuoteAuto));
+
   // kalkulator: tryb odwrotny — kwota wejścia pod ryzyko
   await page.fill('#cSl', '120');
   await page.click('#cSize');
@@ -1738,6 +1765,34 @@ try {
     return { month, week };
   });
   log('akademia: harmonogram tydzień/miesiąc', acadSchedule.month.cells >= 28 && acadSchedule.month.cls === 'mcal' && acadSchedule.week.days === 7, JSON.stringify(acadSchedule));
+  const acadDenseDay = await page.evaluate(() => {
+    const day = AV.dateKey(new Date());
+    const previous = { scale: AV.ui.acadScale, offset: AV.ui.acadOffset };
+    const events = [0, 1, 2, 3].map((i) => ({
+      id: 'e2e-dense-' + i,
+      name: 'E2E gęsty ' + i,
+      localDate: day,
+      localTime: '0' + (9 + i) + ':00'
+    }));
+    AV.ui.acadScale = 'month';
+    AV.ui.acadOffset = 0;
+    AV.renderAcadSchedule(events, day);
+    const cell = document.querySelector('#acad .mcell.today');
+    const out = {
+      count: cell?.querySelectorAll('b').length || 0,
+      text: cell?.textContent || '',
+      summary: /wydarzenia/.test(cell?.textContent || ''),
+      clipped: !!cell && cell.scrollHeight > cell.clientHeight + 1
+    };
+    AV.ui.acadScale = previous.scale;
+    AV.ui.acadOffset = previous.offset;
+    AV.renderAcademy();
+    return out;
+  });
+  log('akademia: miesiąc pokazuje wszystkie wydarzenia przy 4 w jednym dniu',
+    acadDenseDay.count === 4 && acadDenseDay.text.includes('E2E gęsty 0') && acadDenseDay.text.includes('E2E gęsty 3') &&
+      !acadDenseDay.summary && !acadDenseDay.clipped,
+    JSON.stringify(acadDenseDay));
   const acadNext = await page.evaluate(() => {
     const before = AV.ui.acadOffset;
     document.querySelector('#akad [data-aw="1"]').click();
@@ -2749,6 +2804,46 @@ try {
     partialState.open && Number(partialState.size) === 1 && partialState.partials?.length === 1 && Number(partialState.partialResult) === 10
       && Number(partialState.serverSize) === 1 && partialState.serverPartials?.length === 1 && partialState.serverSl === '100' && partialState.serverBe === true,
     JSON.stringify(partialState));
+  await page.evaluate((id) => AV.closeTradeModal(id), manageId);
+  await page.waitForSelector('#ctPctCustom', { timeout: 10000 });
+  await page.fill('#ctPctCustom', '40');
+  const customHint = await page.evaluate(() => ({
+    value: document.querySelector('#ctPctCustom').value,
+    activePresets: document.querySelectorAll('#ctPct .chip.on').length,
+    hint: document.querySelector('#ctHint').textContent
+  }));
+  log('pozycja: własny procent odznacza presety i aktualizuje podgląd',
+    customHint.value === '40' && customHint.activePresets === 0 && customHint.hint.includes('zamykasz 40%'), JSON.stringify(customHint));
+  await page.fill('#ctExit', '110');
+  await page.click('#ctSave');
+  await page.waitForFunction((id) => {
+    const t = AV.state.trades.find((x) => x.id === id);
+    return !!t && (t.partials || []).length === 2 && Math.abs(Number(t.size) - 0.6) < 1e-9;
+  }, manageId, { timeout: 15000 });
+  await page.waitForFunction(async (id) => {
+    const res = await fetch('/api/state', { cache: 'no-store' });
+    if (!res.ok) return false;
+    const data = await res.json();
+    const t = (data.state?.trades || []).find((x) => x.id === id);
+    return !!t && (t.partials || []).length === 2 && Math.abs(Number(t.size) - 0.6) < 1e-9;
+  }, manageId, { timeout: 15000 });
+  const customPartialState = await page.evaluate(async (id) => {
+    const t = AV.state.trades.find((x) => x.id === id);
+    const res = await fetch('/api/state', { cache: 'no-store' });
+    const data = res.ok ? await res.json() : { state: {} };
+    const server = (data.state?.trades || []).find((x) => x.id === id);
+    return {
+      size: t?.size, pct: t?.partials?.[1]?.pct, partials: t?.partials?.length, partialResult: t?.partialResult,
+      serverSize: server?.size, serverPct: server?.partials?.[1]?.pct, serverPartials: server?.partials?.length,
+      serverPartialResult: server?.partialResult, open: !AV.isTradeClosed(t)
+    };
+  }, manageId);
+  log('pozycja: własny procent zamyka wskazaną część i zapisuje ją na serwerze',
+    customPartialState.open && Number(customPartialState.size) === 0.6 && customPartialState.pct === 40
+      && customPartialState.partials === 2 && Number(customPartialState.partialResult) === 14
+      && Number(customPartialState.serverSize) === 0.6 && customPartialState.serverPct === 40
+      && customPartialState.serverPartials === 2 && Number(customPartialState.serverPartialResult) === 14,
+    JSON.stringify(customPartialState));
   await page.evaluate(async () => {
     await AV.waitForPushIdle(15000);
     AV.closeModal();

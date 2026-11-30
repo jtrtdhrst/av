@@ -94,7 +94,7 @@ Legenda:
 | Weryfikacja źródła danych | ✅ | `source` przesłane przez klienta nie omija wymogu SL; import waliduje każdy zmapowany rekord i może zachować brak SL tylko wtedy, gdy giełda go nie dostarczyła |
 | Atomowość i czas importu | ✅ | rollback obejmuje batch połączenia, stan, rewizję i markery; CI pokrywa 501 rekordów, źródłowe `closedAt` i UTC `importedAt`; limit stron lub brak kursora OKX nie kończą się częściowym sukcesem |
 | Usunięcie transakcji | ✅ | potwierdzenie, kopia rekordu w `state.trash` (wymagane przez `TradeRules`), zapis w MySQL i rollback przy błędzie |
-| Zamknięcie otwartej pozycji | ✅ | cena wyjścia lub wynik ręczny, R, czas trwania; częściowe TP 25/50/75%, zabezpieczenie SL na wejściu (BE) — SL równy wejściu jest poprawny, wcześniejsze zamknięcie; każda część trafia do `partials`, wynik jest przeliczany przy korekcie, a jawny `resultOverride` zastępuje sumę; pominięte MFE zachowuje pomiar, jawne `null` go czyści |
+| Zamknięcie otwartej pozycji | ✅ | cena wyjścia lub wynik ręczny, R, czas trwania; częściowe TP 25/50/75/100% albo własny procent wpisany obok presetów (1–100%), zabezpieczenie SL na wejściu (BE) — SL równy wejściu jest poprawny, wcześniejsze zamknięcie; każda część trafia do `partials`, wynik jest przeliczany przy korekcie, a jawny `resultOverride` zastępuje sumę; pominięte MFE zachowuje pomiar, jawne `null` go czyści |
 | Eksport CSV | ✅ | średnik + BOM (Excel PL) |
 | Import CSV z giełdy | ✅ | parser WEEX/OKX/BingX/Bybit/MT, podgląd, deduplikacja; pomija wiersz bez PnL i bez danych do jego wyliczenia; MAE/MFE, opłaty i czas pozostają puste, gdy źródło ich nie zawiera |
 | Tryb ochronny (limit strat) | ✅ | blokada, countdown, obejście z powodem |
@@ -127,7 +127,7 @@ Import XLS/XLSX nie jest czytany — zapisz jako CSV (komunikat w UI).
 | Long/Short | ✅ | walidacja SL/TP |
 | Szybkie kwoty | ✅ | saldo, dźwignia, ryzyko |
 | Portfel i MM z planu | ✅ | wybór konta wiąże saldo kalkulatora z ręcznym `account.balance` i aktualizuje je po zmianie konta; brak salda nie przechodzi na kapitał startowy, a ręczna edycja `#cBal` odłącza powiązanie; dźwignia i `settings.maxRisk` są ustawiane z konta/ustawień; wybór oraz tryb salda zapisują się w `state.calc` |
-| Auto SL/TP z wybranym R:R | ✅ | 1:1, 1:1,2, 1:1,5, 1:2, 1:3, 1:5 lub własna wartość; ręcznie wpisana cena wejścia jest zachowywana, a SL/TP liczone są od niej; przy pustym wejściu używana jest cena live; kierunek Long/Short |
+| Auto SL/TP z wybranym R:R | ✅ | 1:1, 1:1,2, 1:1,5, 1:2, 1:3, 1:5 lub własna wartość; ręcznie wpisana cena wejścia jest zachowywana, a SL/TP liczone są od niej; przy pustym wejściu używana jest cena live, a gdy notowań brak — akcja nie jest blokowana, tylko prosi o wpisanie ceny i liczy od niej; kierunek Long/Short |
 | Tryb odwrotny — wielkość pozycji | ✅ | limit straty = saldo × ryzyko; entry i SL wyznaczają ilość bazową (krypto) albo loty (FX/indeksy) oraz notional/depozyt; loty i wartość pipsa/punktu trzeba zweryfikować ze specyfikacją brokera |
 | Uśrednianie wejść | ✅ | wiele cen z procentowym podziałem kapitału, ważona średnia i przycisk ustawienia jej jako ceny wejścia |
 | Wiele take profitów | ✅ | poziomy TP z procentem pozycji, łączny zysk, ważone R:R i pokrycie pozycji |
@@ -204,7 +204,7 @@ Limity liczone są z **zamkniętych** transakcji. Silnik nie zna ruchów śródd
 
 | Funkcja | Stan | Opis |
 |---|---|---|
-| Harmonogram live'ów | ✅ | synchronizacja Discord Scheduled Events → `/api/events`; grupowanie po `Europe/Warsaw`, `DZIŚ`, wiele wydarzeń dnia; widok tygodnia i miesiąca z nawigacją poprzedni/następny/bieżący; odświeżanie przy wejściu w Akademię i co 60 s, automatyczny rerender po zmianie dnia |
+| Harmonogram live'ów | ✅ | synchronizacja Discord Scheduled Events → `/api/events`; grupowanie po `Europe/Warsaw`, `DZIŚ`, wiele wydarzeń dnia; widok tygodnia i miesiąca z nawigacją poprzedni/następny/bieżący; kafelek miesiąca pokazuje godziny i nazwy wszystkich wydarzeń dnia także przy więcej niż 3 (bez zamiany listy na licznik); odświeżanie przy wejściu w Akademię i co 60 s, automatyczny rerender po zmianie dnia |
 | Wydarzenia cykliczne | ✅ | wystąpienia z `recurrence_rule` (daily/weekly/monthly) są rozwijane do 31 dni wprzód z deduplikacją po nazwie i czasie; obsługiwany interwał, liczba wystąpień i data końca |
 | Najbliższy live (bez countdownu) | ✅ | wyłącznie z realnego wydarzenia `live`; karta ukryta, gdy brak wydarzenia |
 | Liczba zainteresowanych | ✅ | z `user_count`, jeśli Discord je zwróci; brak = pole puste |

@@ -54,7 +54,7 @@ npm ci
 npm test                 # API: SL/source także przez kosz, data/closedAt, legacy close, fixture cleanup i no-op revision/updatedAt
 npm run test:prop        # silnik prop challenge: 27 scenariuszy
 npm run test:router      # adresy podstron (hash routing): 18 scenariuszy
-npm run test:ui          # UI: Akademia bez karty konsultacji (live pełnej szerokości), skrót pulpitu zachowuje wydarzenie, przypomnienia, rezerwację i Dziennik; wiele planów oraz kosz/przywracanie, statusy realizacji, linked/manual saldo kalkulatora, sizing oracle, puste Daily Risk, granice 7/30/90/All, mobile smoke 390×844 (pulpit/kalkulator/statystyki), wymagany SL, API round-trip i fixture cleanup
+npm run test:ui          # UI: Akademia bez karty konsultacji (live pełnej szerokości), skrót pulpitu zachowuje wydarzenie, przypomnienia, rezerwację i Dziennik; wiele planów oraz kosz/przywracanie, statusy realizacji, własny procent częściowego TP, auto SL/TP bez notowań, 4 wydarzenia w miesiącu, linked/manual saldo kalkulatora, sizing oracle, puste Daily Risk, granice 7/30/90/All, mobile smoke 390×844 (pulpit/kalkulator/statystyki), wymagany SL, API round-trip i fixture cleanup
 npm run test:tax         # PIT-38: 8 scenariuszy (MySQL + UI)
 npm run test:isolation   # izolacja użytkowników: 9 scenariuszy
 npm run test:pwa         # PWA mobile: manifest, offline, brak przepełnienia 390/1024 px

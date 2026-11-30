@@ -614,9 +614,7 @@
         const key = dayKey(dt), evs = evFor(key);
         h += '<div class="mcell ' + (key === todayKey ? 'today' : '') + '" title="' + AV.attr(evs.map((e) => (e.localTime || '') + ' ' + e.name).join(' | ')) + '">' +
           '<div class="dnum">' + dt.getUTCDate() + '</div>' +
-          (evs.length > 2
-            ? '<span class="dot"></span><b>' + evs.length + ' wydarzenia</b>'
-            : evs.map((e) => '<b>' + AV.esc(e.localTime || '') + ' ' + AV.esc(e.name) + '</b>').join('')) +
+          evs.map((e) => '<b>' + AV.esc(e.localTime || '') + ' ' + AV.esc(e.name) + '</b>').join('') +
           '</div>';
       });
       box.className = 'mcal';
