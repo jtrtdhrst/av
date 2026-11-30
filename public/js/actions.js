@@ -948,13 +948,21 @@
     if (!t || AV.isTradeClosed(t)) return;
     let saving = false;
     const body = AV.openModal('<div class="eyebrow">Zamknięcie pozycji</div><h1 style="font-size:26px;margin-top:6px">' + AV.esc(t.pair) + ' · ' + (AV.tradeDirection(t.dir) === 's' ? 'SHORT' : 'LONG') + '</h1>' +
-      '<p class="mut" style="margin-top:8px;font-size:13.5px">Wpisz cenę wyjścia. Wynik policzę z wielkości pozycji. Możesz też podać wynik ręcznie. Część pozycji możesz zamknąć, wybierając procent.</p>' +
-      '<span class="label">Zamknij część pozycji</span><div class="chips sel" id="ctPct"><span class="chip" data-pct="25">25%</span><span class="chip" data-pct="50">50%</span><span class="chip" data-pct="75">75%</span><span class="chip on" data-pct="100">100%</span></div>' +
+      '<p class="mut" style="margin-top:8px;font-size:13.5px">Wpisz cenę wyjścia. Wynik policzę z wielkości pozycji. Możesz też podać wynik ręcznie. Część pozycji możesz zamknąć, wybierając procent lub wpisując własny.</p>' +
+      '<span class="label">Zamknij część pozycji</span><div class="ctpctrow"><div class="chips sel" id="ctPct"><span class="chip" data-pct="25">25%</span><span class="chip" data-pct="50">50%</span><span class="chip" data-pct="75">75%</span><span class="chip on" data-pct="100">100%</span></div>' +
+      '<label class="ctpctcustom"><input class="input mono" id="ctPctCustom" type="number" min="1" max="100" step="1" inputmode="decimal" placeholder="Własny"><span>%</span></label></div>' +
       '<div class="grid g2" style="margin-top:14px"><div><span class="label">Cena wyjścia</span><input class="input mono" id="ctExit" value="' + AV.attr(t.exit === 'otwarta' ? t.entry : t.exit) + '"></div><div><span class="label" id="ctResultLabel">Wynik USDT (opcjonalnie)</span><input class="input mono" id="ctResult" placeholder="np. 65,20"></div></div>' +
       '<label class="check" style="margin-top:10px"><span class="box" id="ctBeBox"></span><span>Przenieś SL na wejście (BE)</span></label>' +
       '<div class="hint" id="ctHint" style="margin-top:10px">Wejście ' + AV.esc(t.entry) + ' · wielkość ' + AV.esc(t.size) + '</div>' +
       '<div style="display:flex;gap:10px;justify-content:flex-end;margin-top:20px"><button class="btn g" data-gclose>Anuluj</button><button class="btn p" id="ctSave">Zamknij pozycję</button></div>', { maxWidth: '520px' });
-    const pctValue = () => Number($('#ctPct .chip.on', body)?.dataset.pct || 100);
+    const pctValue = () => {
+      const custom = $('#ctPctCustom', body)?.value.trim();
+      if (custom) {
+        const parsed = Number(custom.replace(',', '.'));
+        return Number.isFinite(parsed) && parsed > 0 ? Math.min(100, parsed) : 0;
+      }
+      return Number($('#ctPct .chip.on', body)?.dataset.pct || 100);
+    };
     const updateHint = () => {
       const exit = AV.pnum($('#ctExit', body).value), entry = AV.pnum(t.entry), size = AV.pnum(t.size), pct = pctValue();
       const calc = (exit - entry) * size * (pct / 100) * (AV.tradeDirection(t.dir) === 's' ? -1 : 1);
@@ -965,6 +973,12 @@
     $('#ctPct', body).addEventListener('click', (e) => {
       const chip = e.target.closest('.chip'); if (!chip) return;
       $$('#ctPct .chip', body).forEach((c) => c.classList.toggle('on', c === chip));
+      const custom = $('#ctPctCustom', body);
+      if (custom) custom.value = '';
+      updateHint();
+    });
+    $('#ctPctCustom', body).addEventListener('input', (e) => {
+      if (e.target.value.trim()) $$('#ctPct .chip', body).forEach((c) => c.classList.remove('on'));
       updateHint();
     });
     let moveBe = false;
@@ -976,7 +990,9 @@
       if (saving) return;
       const exitText = $('#ctExit', body).value.trim();
       const resultText = $('#ctResult', body).value.trim();
-      const pct = Math.min(100, Math.max(1, pctValue()));
+      const rawPct = pctValue();
+      if (!(rawPct > 0)) { AV.toast('Procent do zamknięcia musi być większy od 0'); return; }
+      const pct = Math.min(100, rawPct);
       const entry = AV.pnum(t.entry), fullSize = AV.pnum(t.size);
       let exit = null;
       if (exitText) {
@@ -1606,20 +1622,29 @@
     if (resetEntry && q) AV.setVal('#cEn', '');
     AV.calcResult();
   };
-  AV.autoLv = (force = false) => {
+  AV.autoLv = (force = false, notify = false) => {
     const x = AV.INST[AV.calc.mode][+$('#cInst').value || 0];
-    if (!x) return;
+    if (!x) return false;
     const q = AV.instrumentQuote(x[0]);
-    if (!q) { AV.calcResult(); return; }
-    const p = q.price, k = AV.calc.mode === 'crypto' ? 0.012 : x[2] === 'fx' ? 0.004 : 0.008;
+    const typedEntry = AV.pnum($('#cEn')?.value);
+    if (!q && !(typedEntry > 0)) {
+      AV.calcResult();
+      if (notify) {
+        AV.toast('Brak notowań — wpisz cenę wejścia, a policzę SL i TP od niej.', 5000);
+        $('#cEn')?.focus();
+      }
+      return false;
+    }
+    const p = q ? q.price : typedEntry, k = AV.calc.mode === 'crypto' ? 0.012 : x[2] === 'fx' ? 0.004 : 0.008;
     const s = AV.calc.dir === 'long' ? 1 : -1;
     const rr = AV.calcRR();
-    const typedEntry = AV.pnum($('#cEn')?.value);
     const entry = typedEntry > 0 ? typedEntry : p;
     if (!(typedEntry > 0)) AV.setVal('#cEn', AV.fmt(entry, AV.dec(entry)));
     if (force || !AV.pnum($('#cSl')?.value)) AV.setVal('#cSl', AV.fmt(entry * (1 - s * k), AV.dec(entry)));
     if (force || !AV.pnum($('#cTp')?.value)) AV.setVal('#cTp', AV.fmt(entry * (1 + s * k * rr), AV.dec(entry)));
     AV.calcResult();
+    if (notify && !q) AV.toast('Brak notowań — SL i TP policzone od wpisanej ceny wejścia.', 5000);
+    return true;
   };
   AV.pipVal = (x, pr) => {
     if (x[4] === 'jpy') return 1000 / pr;
@@ -1808,7 +1833,7 @@
       if (i === '#cBal') AV.calc.balanceLinked = false;
       AV.calcResult(); AV.calcTargets(); persist();
     }));
-    $('#cAuto')?.addEventListener('click', () => { AV.autoLv(true); AV.calcTargets(); AV.saveCalcState(); });
+    $('#cAuto')?.addEventListener('click', () => { AV.autoLv(true, true); AV.calcTargets(); AV.saveCalcState(); });
     $('#cSize')?.addEventListener('click', () => { AV.suggestSize(); AV.calcTargets(); });
     $('#addAvg')?.addEventListener('click', () => { AV.addAvgRow(); AV.saveCalcState(); });
     $('#addTp')?.addEventListener('click', () => { AV.addTpRow(); });
