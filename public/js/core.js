@@ -265,7 +265,7 @@
     root.classList.add('on');
     body.querySelectorAll('[data-gclose]').forEach((b) => b.onclick = AV.closeModal);
     if (opts.onMount) opts.onMount(body);
-    body.focus();
+    if (!body.contains(document.activeElement)) body.focus();
     AV.syncA11y();
     return body;
   };
