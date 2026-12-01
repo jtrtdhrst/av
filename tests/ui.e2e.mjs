@@ -3090,7 +3090,7 @@ try {
     };
     auth.classList.add('hide');
     AV.syncShellInert();
-    return { shown, appRestored: !app.hasAttribute('inert') && !auth.hasAttribute('inert') };
+    return { shown, appRestored: !app.hasAttribute('inert') && auth.hasAttribute('inert') };
   });
   log('auth: panel jest inertny, a zakup i dokumentacja to prawdziwe przyciski',
     authA11y.shown.inert && authA11y.shown.hidden && !authA11y.shown.authInert
@@ -3101,13 +3101,13 @@ try {
 
   await page.evaluate(() => AV.showView('ust'));
   const switchBefore = await page.evaluate(() => {
-    const el = document.querySelector('[data-setting="macroTwo"]');
+    const el = document.querySelector('[data-setting="requireReason"]');
     return { role: el.getAttribute('role'), tab: el.tabIndex, checked: el.getAttribute('aria-checked') };
   });
-  await page.focus('[data-setting="macroTwo"]');
+  await page.focus('[data-setting="requireReason"]');
   await page.keyboard.press('Space');
   const switchAfter = await page.evaluate(() => {
-    const el = document.querySelector('[data-setting="macroTwo"]');
+    const el = document.querySelector('[data-setting="requireReason"]');
     return { on: el.classList.contains('on'), checked: el.getAttribute('aria-checked') };
   });
   log('ustawienia: przełącznik działa klawiaturą i aktualizuje aria-checked',
@@ -3115,7 +3115,7 @@ try {
       && switchAfter.on === (switchAfter.checked === 'true'),
     JSON.stringify({ switchBefore, switchAfter }));
   await page.evaluate((checked) => {
-    const el = document.querySelector('[data-setting="macroTwo"]');
+    const el = document.querySelector('[data-setting="requireReason"]');
     if ((el.getAttribute('aria-checked') === 'true') !== (checked === 'true')) el.click();
     AV.showView('pulpit');
   }, switchBefore.checked);
@@ -3178,7 +3178,7 @@ try {
       && calcA11y.label.includes(calcA11y.currency) && calcA11y.mainH.includes(calcA11y.currency),
     JSON.stringify(calcA11y));
 
-  const contentA11y = await page.evaluate(() => {
+  const contentA11y = await page.evaluate(async () => {
     const recBefore = AV.state.recordings;
     AV.state.recordings = [];
     AV.renderAcademy();
@@ -3197,6 +3197,7 @@ try {
 
     AV.toast('E2E live region');
     const toast = document.getElementById('toast');
+    await new Promise((resolve) => setTimeout(resolve, 320));
     return {
       recordingsEmpty: recText.includes('po pierwszym live') && (!fakeTitle || !recText.includes(fakeTitle)),
       mcpEmptyHidden: emptyDisplay === 'none',
