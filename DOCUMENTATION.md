@@ -525,7 +525,7 @@ Monitoring nie zapisuje tokenów ani treści wydarzeń. `/api/health` udostępni
 - Zapisuje tylko publikacje ★★ i ★★★; Low/Holiday oraz szum (aukcje, wystąpienia) są pomijane.
 - UPSERT po `external_id`, soft delete po udanym pobraniu danego feedu wyłącznie w jego oknie; pusty, poprawny feed czyści tylko własny zakres.
 - Przy nakładaniu okien ForexFactory ma priorytet: rekordy TradingView w oknie FF są zastępowane, a TV poza tym oknem pozostaje aktywne.
-- Błąd ForexFactory → `status=error`, dane nietknięte. Błąd TradingView → `status=partial`, bieżący tydzień nadal się zapisuje.
+- TradingView pokrywa również bieżący tydzień, więc jest fallbackiem jakościowym. Błąd ForexFactory przy udanym TradingView → `status=success` i świeży kalendarz z TV (błąd FF tylko w logu); jeśli TV ma wydarzenia w oknie FF, stare rekordy FF z tego okna są soft-delete, żeby uniknąć duplikatów. Błąd TradingView przy udanym FF → `status=partial`. Błąd obu feedów → `status=error` i zachowanie ostatnich danych.
 - `GET /api/macro-events` udostępnia poprzedni pełny tydzień i filtruje wydarzenia od 14 dni wstecz do około 35 dni naprzód; górna granica jest limitem odpowiedzi, a przyszłe dane z feedów kończą się po pełnym tygodniu TradingView +3. Błąd feedu zwraca `partial`/`lastError` i zachowuje ostatnie dobre dane.
 - `stale=true` po 1800 s od ostatniego sukcesu.
 - Log: `~/public_html/alphavault.pl/.app/logs/macro-sync.log`.

@@ -251,7 +251,7 @@ To zestawienie pomocnicze, nie porada podatkowa.
 
 | Funkcja | Stan | Opis |
 |---|---|---|
-| Tygodnie makro | ✅ | `macro_events` + `/api/macro-events`; ForexFactory dla bieżącego pełnego tygodnia, TradingView dla poprzedniego pełnego tygodnia oraz pełnych tygodni +1, +2 i +3 (również przy cold-starcie) |
+| Tygodnie makro | ✅ | `macro_events` + `/api/macro-events`; ForexFactory dla bieżącego pełnego tygodnia, TradingView dla poprzedniego pełnego tygodnia oraz pełnych tygodni +1, +2 i +3 (również przy cold-starcie); TradingView jest fallbackiem także dla bieżącego tygodnia, gdy FF jest chwilowo zablokowany |
 | Nawigacja tygodni | ✅ | poprzedni, bieżący, +1, +2 i +3 tydzień; zakres dat w nagłówku; API obejmuje poprzedni pełny tydzień i filtruje od 14 dni wstecz do około 35 dni naprzód |
 | Filtr ★★ | ✅ | toggle `macroTwo` |
 | Statusy (zakończone/dziś/za X min) | ✅ | odświeżanie |

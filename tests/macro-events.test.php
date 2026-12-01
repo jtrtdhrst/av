@@ -535,23 +535,42 @@ check(
     'sync: błąd TradingView oznacza partial, zachowuje lastSuccessAt i ostatnie dobre dane'
 );
 
+$ffFallbackSync = new MacroEvents($config, $db, static function (string $url, array $headers) use ($tvRows): array {
+    if (str_contains($url, 'ff_calendar_thisweek.json')) {
+        throw new RuntimeException('Testowy błąd ForexFactory');
+    }
+    return ['result' => $tvRows];
+});
+$ffFallbackSync->sync();
+$ffFallbackState = $ffFallbackSync->syncState();
+$successBeforeError = $db->queryOne('SELECT last_success_at FROM macro_sync_state WHERE id = 1')['last_success_at'];
+check(
+    $ffFallbackState['status'] === 'success' && $ffFallbackState['lastError'] === null,
+    'sync: błąd ForexFactory nie blokuje świeżego kalendarza, gdy TradingView odpowiada'
+);
+
 $errorSync = new MacroEvents($config, $db, static function (string $url, array $headers): array {
-    throw new RuntimeException('Testowy błąd ForexFactory');
+    throw new RuntimeException(str_contains($url, 'ff_calendar_thisweek.json')
+        ? 'Testowy błąd ForexFactory'
+        : 'Testowy błąd TradingView');
 });
 $errorThrown = false;
 try {
     $errorSync->sync();
 } catch (RuntimeException $err) {
-    $errorThrown = $err->getMessage() === 'Testowy błąd ForexFactory';
+    $errorThrown = str_contains($err->getMessage(), 'Testowy błąd ForexFactory')
+        && str_contains($err->getMessage(), 'Testowy błąd TradingView');
 }
 $errorState = $errorSync->syncState();
 $retainedAfterError = $db->queryOne('SELECT is_deleted FROM macro_events WHERE external_id = ?', [$retainedTvRows[0]['external_id']]);
 $successAfterError = $db->queryOne('SELECT last_success_at FROM macro_sync_state WHERE id = 1')['last_success_at'];
 check(
-    $errorThrown && $errorState['status'] === 'error' && $errorState['lastError'] === 'Testowy błąd ForexFactory'
-    && $successBeforePartial === $successAfterError
+    $errorThrown && $errorState['status'] === 'error'
+    && str_contains((string) $errorState['lastError'], 'Testowy błąd ForexFactory')
+    && str_contains((string) $errorState['lastError'], 'Testowy błąd TradingView')
+    && $successBeforeError === $successAfterError
     && (int) ($retainedAfterError['is_deleted'] ?? 1) === 0,
-    'sync: błąd ForexFactory oznacza error, zachowuje lastSuccessAt i ostatnie dobre dane'
+    'sync: błąd obu feedów oznacza error, zachowuje lastSuccessAt i ostatnie dobre dane'
 );
 
 $coldStartNow = new DateTimeImmutable('now', $utc);

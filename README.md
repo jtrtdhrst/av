@@ -60,7 +60,7 @@ npm run test:isolation   # izolacja użytkowników: 9 scenariuszy
 npm run test:pwa         # PWA mobile: manifest, offline, brak przepełnienia 390/1024 px
 npm run test:ui:empty    # puste pola, wygasła rezerwacja ukryta i skrót konsultacji bez wydarzenia: 15 scenariuszy
 npm run test:events      # Discord DB/sync + DST: 24 scenariusze
-npm run test:macro       # makro DB/sync: FF, poprzedni pełny tydzień + TradingView +1…+3 także cold-start, priorytet FF, partial/error, retencja, API −14/+35 dni
+npm run test:macro       # makro DB/sync: FF, poprzedni pełny tydzień + TradingView +1…+3 także cold-start, priorytet FF, fallback TV przy błędzie FF, partial/error, retencja, API −14/+35 dni
 npm run test:quotes      # notowania rynkowe: 14 scenariuszy
 npm run test:demo-state  # daty fixture demo: 15 scenariuszy
 npm run test:roles       # rola: login + cron recheck: 18 scenariuszy

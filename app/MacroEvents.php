@@ -44,6 +44,7 @@ final class MacroEvents
     private const FETCH_WINDOW_DAYS_FORWARD = 35;
     private const STALE_AFTER_SECONDS = 1800;
     private const LOCK_NAME = 'alphavault_macro_sync';
+    private const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
     private readonly ?\Closure $feedFetcher;
 
     /** @param callable(string, list<string>): mixed $feedFetcher Optional deterministic feed source for CI tests. */
@@ -80,10 +81,19 @@ final class MacroEvents
             $ffWindow = self::forexFactoryWindowUtc($windowNow);
             $tvWindow = self::tradingViewWindowUtc($windowNow);
 
-            $ffRows = $this->fetchForexFactory();
-            $ffNormalized = self::normalizeForexFactory($ffRows);
-            if (!self::hasForexFactoryFeedShape($ffRows)) {
-                throw new \RuntimeException('Feed ForexFactory ma nieprawidłowy kształt.');
+            $ffRows = null;
+            $ffNormalized = [];
+            $ffError = null;
+            try {
+                $fetchedFfRows = $this->fetchForexFactory();
+                if (!self::hasForexFactoryFeedShape($fetchedFfRows)) {
+                    throw new \RuntimeException('Feed ForexFactory ma nieprawidłowy kształt.');
+                }
+                $ffRows = $fetchedFfRows;
+                $ffNormalized = self::normalizeForexFactory($fetchedFfRows);
+            } catch (\Throwable $err) {
+                $ffError = substr($err->getMessage(), 0, 500);
+                $this->log('ForexFactory unavailable: ' . $err->getMessage());
             }
 
             $tvRows = null;
@@ -102,22 +112,29 @@ final class MacroEvents
                 $this->log('TradingView future weeks unavailable: ' . $err->getMessage());
             }
 
+            if ($ffRows === null && $tvRows === null) {
+                throw new \RuntimeException(trim('Nie udało się pobrać kalendarza makro. ' . $ffError . ' ' . $tvError));
+            }
+
             $result = $this->syncNormalizedFeeds(
-                $ffNormalized,
+                $ffRows === null ? null : $ffNormalized,
                 $tvRows === null ? null : $tvNormalized,
                 $started,
                 $ffWindow,
                 $tvWindow
             );
 
-            $status = $tvRows === null ? 'partial' : 'success';
+            // TradingView pokrywa również bieżący tydzień, więc udany TV wystarcza
+            // do świeżego kalendarza, gdy ForexFactory jest chwilowo zablokowany.
+            $status = $tvRows !== null ? 'success' : 'partial';
+            $lastError = $status === 'success' ? null : ($tvError ?: $ffError);
             $this->db->execute(
                 'UPDATE macro_sync_state
                     SET last_success_at = CASE WHEN ? = \'success\' THEN UTC_TIMESTAMP() ELSE last_success_at END,
                         last_status = ?, last_error = ?,
                         events_count = ?, updated_count = ?, duration_ms = ?, updated_at = UTC_TIMESTAMP()
                   WHERE id = 1',
-                [$status, $status, $tvError, $result['events_count'], $result['updated_count'], $result['duration_ms']]
+                [$status, $status, $lastError, $result['events_count'], $result['updated_count'], $result['duration_ms']]
             );
             $this->log(sprintf(
                 'sync %s: events=%d updated=%d duration=%dms',
@@ -147,14 +164,14 @@ final class MacroEvents
     }
 
     /**
-     * @param list<array<string,mixed>> $ffRows
+     * @param list<array<string,mixed>>|null $ffRows null means fetch failed
      * @param list<array<string,mixed>>|null $tvRows null means fetch failed
      * @param array{0:string,1:string} $ffWindow
      * @param array{0:string,1:string} $tvWindow
      * @return array{events_count:int,updated_count:int,duration_ms:int}
      */
     private function syncNormalizedFeeds(
-        array $ffRows,
+        ?array $ffRows,
         ?array $tvRows,
         float $started,
         array $ffWindow,
@@ -181,19 +198,36 @@ final class MacroEvents
             $result['duration_ms'] = $tvResult['duration_ms'];
         }
 
+        // Gdy FF jest niedostępny, a TV ma wydarzenia w bieżącym oknie,
+        // usuń stare rekordy FF z tego okna, żeby nie duplikować wydarzeń.
+        if ($ffRows === null && $tvRows !== null) {
+            $touchesCurrentWeek = false;
+            foreach ($tvRows as $event) {
+                if ($event['starts_at_utc'] >= $ffWindow[0] && $event['starts_at_utc'] < $ffWindow[1]) {
+                    $touchesCurrentWeek = true;
+                    break;
+                }
+            }
+            if ($touchesCurrentWeek) {
+                $this->syncPayload([], $started, 'forexfactory', true, $ffWindow[0], $ffWindow[1]);
+            }
+        }
+
         // Apply ForexFactory last: its Sunday–Sunday window takes precedence
         // over overlapping TradingView events and soft-deletes their duplicates.
-        $ffResult = $this->syncPayload(
-            $ffRows,
-            $started,
-            'forexfactory',
-            true,
-            $ffWindow[0],
-            $ffWindow[1]
-        );
-        $result['events_count'] += $ffResult['events_count'];
-        $result['updated_count'] += $ffResult['updated_count'];
-        $result['duration_ms'] = $ffResult['duration_ms'];
+        if ($ffRows !== null) {
+            $ffResult = $this->syncPayload(
+                $ffRows,
+                $started,
+                'forexfactory',
+                true,
+                $ffWindow[0],
+                $ffWindow[1]
+            );
+            $result['events_count'] += $ffResult['events_count'];
+            $result['updated_count'] += $ffResult['updated_count'];
+            $result['duration_ms'] = $ffResult['duration_ms'];
+        }
 
         return $result;
     }
@@ -550,8 +584,9 @@ final class MacroEvents
                 CURLOPT_SSL_VERIFYPEER => true,
                 CURLOPT_SSL_VERIFYHOST => 2,
                 CURLOPT_HTTPHEADER => [
-                    'Accept: application/json',
-                    'User-Agent: AlphaVault/3.4 (https://alphavault.pl)',
+                    'Accept: application/json, text/plain, */*',
+                    'Accept-Language: en-US,en;q=0.9',
+                    'User-Agent: ' . self::USER_AGENT,
                     ...$extraHeaders,
                 ],
             ]);
