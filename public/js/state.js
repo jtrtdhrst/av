@@ -347,6 +347,7 @@
     document.getElementById('auth')?.classList.add('hide');
     document.getElementById('expired')?.classList.remove('on');
     gate.classList.add('on');
+    if (AV.syncShellInert) AV.syncShellInert(true);
   };
 
   AV.checkAccess = async () => {
@@ -408,6 +409,7 @@
     if (AV.renderAll) AV.renderAll();
     const auth = document.getElementById('auth');
     if (auth) auth.classList.remove('hide');
+    if (AV.syncShellInert) AV.syncShellInert(true);
     if (message && AV.toast) AV.toast(message, 6000);
   };
 

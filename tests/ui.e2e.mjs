@@ -3069,12 +3069,199 @@ try {
   });
   log('przywrócenie stanu demo', restoredCount === 47, restoredCount);
 
+  // audyt UI: semantyka, klawiatura i spójność stanów
+  const authA11y = await page.evaluate(() => {
+    const auth = document.getElementById('auth'), app = document.querySelector('.app');
+    const buy = document.querySelector('#auth [data-buy="solo"]');
+    const doc = document.querySelector('#auth [data-doc="ak"]');
+    const remember = document.getElementById('remember');
+    auth.classList.remove('hide');
+    AV.syncShellInert();
+    const shown = {
+      inert: app.hasAttribute('inert'),
+      hidden: app.getAttribute('aria-hidden') === 'true',
+      authInert: auth.hasAttribute('inert'),
+      buyButton: buy?.tagName === 'BUTTON',
+      docButton: doc?.tagName === 'BUTTON',
+      rememberRole: remember?.getAttribute('role'),
+      rememberTab: remember?.tabIndex,
+      rememberChecked: remember?.getAttribute('aria-checked'),
+      rememberExpected: remember?.classList.contains('on') ? 'true' : 'false'
+    };
+    auth.classList.add('hide');
+    AV.syncShellInert();
+    return { shown, appRestored: !app.hasAttribute('inert') && auth.hasAttribute('inert') };
+  });
+  log('auth: panel jest inertny, a zakup i dokumentacja to prawdziwe przyciski',
+    authA11y.shown.inert && authA11y.shown.hidden && !authA11y.shown.authInert
+      && authA11y.shown.buyButton && authA11y.shown.docButton && authA11y.shown.rememberRole === 'switch'
+      && authA11y.shown.rememberTab === 0 && authA11y.shown.rememberChecked === authA11y.shown.rememberExpected
+      && authA11y.appRestored,
+    JSON.stringify(authA11y));
+
+  await page.evaluate(() => AV.showView('ust'));
+  const switchBefore = await page.evaluate(() => {
+    const el = document.querySelector('[data-setting="requireReason"]');
+    return { role: el.getAttribute('role'), tab: el.tabIndex, checked: el.getAttribute('aria-checked') };
+  });
+  await page.focus('[data-setting="requireReason"]');
+  await page.keyboard.press('Space');
+  const switchAfter = await page.evaluate(() => {
+    const el = document.querySelector('[data-setting="requireReason"]');
+    return { on: el.classList.contains('on'), checked: el.getAttribute('aria-checked') };
+  });
+  log('ustawienia: przełącznik działa klawiaturą i aktualizuje aria-checked',
+    switchBefore.role === 'switch' && switchBefore.tab === 0 && switchBefore.checked !== switchAfter.checked
+      && switchAfter.on === (switchAfter.checked === 'true'),
+    JSON.stringify({ switchBefore, switchAfter }));
+  await page.evaluate((checked) => {
+    const el = document.querySelector('[data-setting="requireReason"]');
+    if ((el.getAttribute('aria-checked') === 'true') !== (checked === 'true')) el.click();
+    AV.showView('pulpit');
+  }, switchBefore.checked);
+
+  await page.evaluate(() => AV.showView('cialo'));
+  await page.focus('#checkMood .chip');
+  await page.keyboard.press('Space');
+  await page.waitForFunction(() => document.querySelector('#checkMood .chip.on')?.getAttribute('aria-pressed') === 'true');
+  const chipAfter = await page.evaluate(() => {
+    const el = document.querySelector('#checkMood .chip.on');
+    return { text: el?.textContent || '', pressed: document.activeElement?.getAttribute('aria-pressed'), focused: document.activeElement?.classList.contains('chip') };
+  });
+  log('check-in: wybór nastroju działa spacją i ma aria-pressed',
+    !!chipAfter.text && chipAfter.pressed === 'true' && chipAfter.focused, JSON.stringify(chipAfter));
+
+  await page.evaluate(() => AV.showView('trans'));
+  const journalId = await page.evaluate(() => {
+    const row = document.querySelector('#tbody tr[data-id]');
+    if (!row) return '';
+    row.focus();
+    return row.dataset.id;
+  });
+  await page.keyboard.press('Enter');
+  const journalOpened = await page.evaluate(() => ({
+    open: document.getElementById('tm').classList.contains('on'),
+    focused: document.getElementById('tmBody').contains(document.activeElement)
+  }));
+  await page.keyboard.press('Escape');
+  const journalClosed = await page.evaluate(() => !document.getElementById('tm').classList.contains('on'));
+  log('dziennik: wiersz otwiera szczegóły Enterem i wraca Escape',
+    !!journalId && journalOpened.open && journalOpened.focused && journalClosed,
+    JSON.stringify({ journalId, journalOpened, journalClosed }));
+
+  const calcA11y = await page.evaluate(() => {
+    AV.showView('kalk');
+    const prev = AV.calc.accountId;
+    const account = (AV.state.accounts || [])[0];
+    if (account) { AV.calc.accountId = account.id; AV.applyCalcPortfolio(); }
+    AV.setVal('#cBal', '1000');
+    AV.setVal('#cEn', '100');
+    AV.setVal('#cSl', '95');
+    AV.setVal('#cTp', '115');
+    AV.calcResult();
+    const out = {
+      currency: account?.currency || AV.calcCurrency(),
+      label: document.getElementById('cBalLabel')?.textContent || '',
+      mainH: document.getElementById('rMainH')?.textContent || '',
+      inst: document.getElementById('cInst')?.getAttribute('aria-label'),
+      en: document.getElementById('cEn')?.getAttribute('aria-label'),
+      sl: document.getElementById('cSl')?.getAttribute('aria-label'),
+      tp: document.getElementById('cTp')?.getAttribute('aria-label')
+    };
+    AV.calc.accountId = prev;
+    AV.applyCalcPortfolio();
+    AV.showView('pulpit');
+    return out;
+  });
+  log('kalkulator: pola mają etykiety, a wyniki walutę wybranego konta',
+    calcA11y.inst === 'Instrument' && calcA11y.en === 'Cena wejścia' && calcA11y.sl === 'Stop loss' && calcA11y.tp === 'Take profit'
+      && calcA11y.label.includes(calcA11y.currency) && calcA11y.mainH.includes(calcA11y.currency),
+    JSON.stringify(calcA11y));
+
+  const contentA11y = await page.evaluate(async () => {
+    const recBefore = AV.state.recordings;
+    AV.state.recordings = [];
+    AV.renderAcademy();
+    const recText = document.getElementById('recList')?.textContent || '';
+    const fakeTitle = AV.RECORDINGS?.[0]?.title || '';
+    AV.state.recordings = recBefore;
+    AV.renderAcademy();
+
+    const mcpBefore = AV.api.mcp;
+    AV.api.mcp = { proposals: [], error: 'E2E błąd MCP' };
+    AV.renderMcpProposals();
+    const emptyDisplay = getComputedStyle(document.getElementById('mcpPendingEmpty')).display;
+    const errorDisplay = getComputedStyle(document.getElementById('mcpPendingError')).display;
+    AV.api.mcp = mcpBefore;
+    AV.renderMcpProposals();
+
+    AV.toast('E2E live region');
+    const toast = document.getElementById('toast');
+    await new Promise((resolve) => setTimeout(resolve, 320));
+    return {
+      recordingsEmpty: recText.includes('po pierwszym live') && (!fakeTitle || !recText.includes(fakeTitle)),
+      mcpEmptyHidden: emptyDisplay === 'none',
+      mcpErrorShown: errorDisplay === 'block',
+      toastRole: toast.getAttribute('role'),
+      toastLive: toast.getAttribute('aria-live'),
+      toastVisibility: getComputedStyle(toast).visibility
+    };
+  });
+  log('akademia: brak fikcyjnych nagrań, błąd MCP wyklucza pusty stan, toast jest live region',
+    contentA11y.recordingsEmpty && contentA11y.mcpEmptyHidden && contentA11y.mcpErrorShown
+      && contentA11y.toastRole === 'status' && contentA11y.toastLive === 'polite' && contentA11y.toastVisibility === 'visible',
+    JSON.stringify(contentA11y));
+
+  const escapeLayers = await page.evaluate(() => {
+    AV.showView('trans');
+    const id = AV.state.trades[0]?.id;
+    AV.openTrade(id);
+    AV.confirm({ title: 'E2E Escape' });
+    return { id, both: document.querySelectorAll('.modal.on').length };
+  });
+  await page.keyboard.press('Escape');
+  const escapeFirst = await page.evaluate(() => ({
+    confirmClosed: !document.getElementById('gModal').classList.contains('on'),
+    tradeOpen: document.getElementById('tm').classList.contains('on')
+  }));
+  await page.keyboard.press('Escape');
+  const escapeSecond = await page.evaluate(() => !document.getElementById('tm').classList.contains('on'));
+  log('modale: Escape zamyka tylko wierzchnią warstwę',
+    !!escapeLayers.id && escapeLayers.both >= 2 && escapeFirst.confirmClosed && escapeFirst.tradeOpen && escapeSecond,
+    JSON.stringify({ escapeLayers, escapeFirst, escapeSecond }));
+  await page.evaluate(() => AV.showView('pulpit'));
+
   // bramka roli: pełnoekranowa blokada panelu
   await page.evaluate(() => window.AV.showAccessGate('Brak aktywnej roli Alpha.'));
   const gateVisible = await page.locator('#roleGate').isVisible();
   const gateZ = await page.locator('#roleGate').evaluate((el) => Number(getComputedStyle(el).zIndex));
-  log('bramka roli blokuje panel', gateVisible && gateZ >= 150, 'z-index ' + gateZ);
-  await page.evaluate(() => document.getElementById('roleGate').classList.remove('on'));
+  const roleGateA11y = await page.evaluate(async () => {
+    const btn = document.getElementById('roleRecheck');
+    const original = AV.apiFetch;
+    let calls = 0;
+    AV.apiFetch = async () => {
+      calls++;
+      return new Response(JSON.stringify({ authenticated: false }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    };
+    btn.click();
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    AV.apiFetch = original;
+    return {
+      calls,
+      disabled: btn.disabled,
+      gateButtons: document.querySelectorAll('#roleGate button').length,
+      roleCheckIds: document.querySelectorAll('#roleCheck').length,
+      appInert: document.querySelector('.app').hasAttribute('inert')
+    };
+  });
+  log('bramka roli blokuje panel', gateVisible && gateZ >= 150 && roleGateA11y.appInert, 'z-index ' + gateZ);
+  log('bramka roli: przycisk ponownego sprawdzenia ma unikalny identyfikator i działa',
+    roleGateA11y.calls === 1 && !roleGateA11y.disabled && roleGateA11y.gateButtons === 2 && roleGateA11y.roleCheckIds === 1,
+    JSON.stringify(roleGateA11y));
+  await page.evaluate(() => {
+    document.getElementById('roleGate').classList.remove('on');
+    AV.syncShellInert();
+  });
 
   // wylogowanie
   const leakMarker = 'E2E-LEAK-' + Date.now();

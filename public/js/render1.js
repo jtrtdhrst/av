@@ -643,7 +643,7 @@
           ? '<span class="' + (live.value >= 0 ? 'win' : 'loss') + '">' + AV.signed(live.value, 2, '') + '</span> <span class="dim" style="font-size:11px">' + AV.signed(live.pct, 2, '%') + '</span>'
           : '<span class="al">Otwarta</span>')
         : (t.result == null ? '' : AV.signed(t.result, 2, ''));
-      return '<tr data-id="' + t.id + '"><td class="mono dim">' + AV.dateTimeShort(t.date) + '</td><td><b>' + AV.esc(t.pair) + '</b>' + (t.sl === 'brak' || t.sl === '' ? '<span class="nosl">BEZ SL</span>' : '') + '</td>' +
+      return '<tr data-id="' + t.id + '" tabindex="0" role="button" aria-label="Otwórz transakcję ' + AV.attr(t.pair) + '"><td class="mono dim">' + AV.dateTimeShort(t.date) + '</td><td><b>' + AV.esc(t.pair) + '</b>' + (t.sl === 'brak' || t.sl === '' ? '<span class="nosl">BEZ SL</span>' : '') + '</td>' +
         '<td><span class="pill ' + (AV.tradeDirection(t.dir) || 'l') + '">' + (AV.tradeDirection(t.dir) === 's' ? 'SHORT' : 'LONG') + '</span></td>' +
         '<td>' + AV.grade(t.grade) + '</td><td class="mono ' + checklistClass + '">' + (checklist == null ? '' : checklist + '/' + checkTotal) + '</td>' +
         '<td class="mono">' + AV.esc(t.entry) + '</td><td class="mono ' + (open ? 'al' : '') + '">' + AV.esc(t.exit) + '</td>' +
@@ -714,6 +714,7 @@
         : '<span class="mono al" style="margin-left:auto;font-size:28px;font-weight:800">otwarta</span>')
       : '<span class="mono ' + (t.result > 0 ? 'win' : t.result < 0 ? 'loss' : 'al') + '" style="margin-left:auto;font-size:28px;font-weight:800">' + (t.result == null ? '' : AV.signed(t.result, 2, ' USDT')) + '</span>';
     AV.ui.openTradeId = id;
+    if (!$('#tm').classList.contains('on')) AV._tradeOpener = document.activeElement;
     const checklist = t.checklist == null || t.checklist === '' ? null : Number(t.checklist);
     const totalValue = Number(t.checkTotal);
     const checkTotal = Number.isFinite(totalValue) && totalValue > 0 ? totalValue : 7;
@@ -731,6 +732,8 @@
       '<div class="card hl"><div class="lbl">α Mentor o tej transakcji</div><p style="margin-top:8px;line-height:1.55;font-size:14px">' + AV.esc(t.mentor) + '</p></div></div>' +
        '<div style="display:flex;gap:10px;justify-content:flex-end;margin-top:18px;flex-wrap:wrap">' + (open ? '<button class="btn g" data-trade-close="' + t.id + '">Zamknij / częściowo</button><button class="btn g" data-trade-sl="' + t.id + '">Ustaw / zmień SL</button><button class="btn g" data-trade-be="' + t.id + '">Przenieś SL na BE</button>' : '') + '<button class="btn g" data-trade-edit="' + t.id + '">Edytuj</button><button class="btn w" data-trade-del="' + t.id + '">Usuń transakcję</button></div>');
     $('#tm').classList.add('on');
+    $('#tmBody').focus();
+    if (AV.syncA11y) AV.syncA11y();
     AV.bindDrops($('#tmBody'), (data, key) => {
       if (!t.screens) t.screens = {};
       if (data) t.screens[key] = data; else delete t.screens[key];
@@ -847,7 +850,7 @@
     }
     AV.setHTML('#clList', points.map((p) => {
       const on = !!AV.ui.ntChecks[p];
-      return '<div class="cl ' + (on ? 'on' : '') + '" data-cl="' + AV.attr(p) + '"><span class="box ' + (on ? 'on' : '') + '">' + AV.ic('check') + '</span><div class="t">' + AV.esc(p) + '<small>' + AV.esc(AV.checklistHint(p)) + '</small></div></div>';
+      return '<div class="cl ' + (on ? 'on' : '') + '" data-cl="' + AV.attr(p) + '" role="checkbox" tabindex="0" aria-checked="' + (on ? 'true' : 'false') + '"><span class="box ' + (on ? 'on' : '') + '">' + AV.ic('check') + '</span><div class="t">' + AV.esc(p) + '<small>' + AV.esc(AV.checklistHint(p)) + '</small></div></div>';
     }).join(''));
     const g = n === total ? 'A' : n >= Math.ceil(total * 0.7) ? 'B' : 'C';
     const sug = $('#sugg');
@@ -856,6 +859,7 @@
       if (n === 0) $$('.gp').forEach((x) => x.classList.remove('on'));
       else $$('.gp').forEach((x) => x.classList.toggle('on', x.dataset.g === g));
     }
+    if (AV.syncA11y) AV.syncA11y();
   };
 
   AV.checklistHint = (p) => {

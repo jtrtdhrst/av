@@ -123,31 +123,159 @@
     el._t = setTimeout(() => el.classList.remove('on'), ms);
   };
 
+  /* ---------- dostępność powłoki ---------- */
+  AV.syncShellInert = (focus = false) => {
+    const auth = AV.$('#auth');
+    const gate = AV.$('#roleGate');
+    const expired = AV.$('#expired');
+    const authShown = !!auth && !auth.classList.contains('hide');
+    const gateShown = !!gate && gate.classList.contains('on');
+    const expiredShown = !!expired && expired.classList.contains('on');
+    const blocked = authShown || gateShown || expiredShown;
+    [document.querySelector('.app'), AV.$('#mw'), AV.$('#pro')].forEach((el) => {
+      if (!el) return;
+      el.toggleAttribute('inert', blocked);
+      if (blocked) el.setAttribute('aria-hidden', 'true');
+      else el.removeAttribute('aria-hidden');
+    });
+    if (auth) {
+      auth.toggleAttribute('inert', !authShown);
+      if (authShown) auth.removeAttribute('aria-hidden');
+      else auth.setAttribute('aria-hidden', 'true');
+    }
+    if (!focus) return;
+    if (authShown) AV.$('#enter')?.focus();
+    else if (gateShown) AV.$('#roleRecheck')?.focus();
+  };
+
+  AV.isInteractiveChip = (el) => !!el.closest('#checkMood,#checkEnergy,#marketChips,#blockChips,#rulesChecklist,#cDir,.qk,#ntDir,#ntSetup,#errChips,#ntEmotion,#qaEmotion,#qaError,#recCats');
+  AV.syncA11y = () => {
+    const mark = (el, role) => {
+      if (!el) return;
+      if (role && !el.getAttribute('role')) el.setAttribute('role', role);
+      if (el.tagName !== 'BUTTON' && el.tagName !== 'A' && !el.hasAttribute('tabindex')) el.tabIndex = 0;
+    };
+    AV.$$('.chip').forEach((el) => {
+      if (!AV.isInteractiveChip(el)) return;
+      mark(el, 'button');
+      el.setAttribute('aria-pressed', el.classList.contains('on') ? 'true' : 'false');
+    });
+    AV.$$('#clList .cl').forEach((el) => {
+      mark(el, 'checkbox');
+      el.setAttribute('aria-checked', el.classList.contains('on') ? 'true' : 'false');
+    });
+    AV.$$('#gp .gp').forEach((el) => {
+      mark(el, 'radio');
+      el.setAttribute('aria-checked', el.classList.contains('on') ? 'true' : 'false');
+      el.setAttribute('aria-label', el.dataset.g + ' · ' + (el.querySelector('span')?.textContent || ''));
+    });
+    const gradeGroup = AV.$('#gp');
+    if (gradeGroup) gradeGroup.setAttribute('role', 'radiogroup');
+    AV.$$('[data-setting]').forEach((el) => {
+      mark(el, 'switch');
+      el.setAttribute('aria-checked', el.classList.contains('on') ? 'true' : 'false');
+    });
+    const remember = AV.$('#remember');
+    if (remember) {
+      mark(remember, 'switch');
+      remember.setAttribute('aria-checked', remember.classList.contains('on') ? 'true' : 'false');
+    }
+    const grades = AV.$('#qaG');
+    if (grades) grades.setAttribute('role', 'radiogroup');
+    AV.$$('#qaG div').forEach((el) => {
+      mark(el, 'radio');
+      el.setAttribute('aria-checked', el.classList.contains('on') ? 'true' : 'false');
+    });
+    AV.$$('#buyM [data-ck]').forEach((el) => {
+      mark(el, 'checkbox');
+      el.setAttribute('aria-checked', el.classList.contains('on') ? 'true' : 'false');
+    });
+    const accents = AV.$('#accents');
+    if (accents) accents.setAttribute('role', 'radiogroup');
+    AV.$$('#accents .sw').forEach((el) => {
+      mark(el, 'radio');
+      el.setAttribute('aria-checked', el.classList.contains('on') ? 'true' : 'false');
+      el.setAttribute('aria-label', el.closest('div')?.querySelector('.swl')?.textContent || 'Kolor akcentu');
+    });
+    AV.$$('.mclose').forEach((el) => {
+      mark(el, 'button');
+      if (!el.getAttribute('aria-label')) el.setAttribute('aria-label', 'Zamknij');
+    });
+    const tradeClose = AV.$('#mc');
+    if (tradeClose) {
+      mark(tradeClose, 'button');
+      tradeClose.setAttribute('aria-label', 'Zamknij szczegóły transakcji');
+    }
+  };
+
+  AV.enhanceA11y = () => {
+    AV.syncA11y();
+    if (AV._a11yBound) return;
+    AV._a11yBound = true;
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      if (e.target.closest('a,button,input,textarea,select')) return;
+      const el = e.target.closest('.chip,[data-setting],#remember,#qaG div,#buyM [data-ck],.mclose,#mc,#accents .sw,#clList .cl,#gp .gp');
+      if (!el) return;
+      if (el.classList.contains('chip') && !AV.isInteractiveChip(el)) return;
+      e.preventDefault();
+      el.click();
+    });
+    document.addEventListener('click', (e) => {
+      if (!e.target.closest('.chip,[data-setting],#remember,#qaG div,#buyM [data-ck],.mclose,#accents .sw,#clList .cl,#gp .gp')) return;
+      setTimeout(AV.syncA11y, 0);
+    });
+  };
+
   /* ---------- modale ---------- */
   AV.ensureModal = () => {
     if (AV.$('#gModal')) return;
     const el = document.createElement('div');
     el.className = 'modal';
     el.id = 'gModal';
-    el.innerHTML = '<div class="mbox" id="gBody" role="dialog" aria-modal="true"></div>';
+    el.innerHTML = '<div class="mbox" id="gBody" role="dialog" aria-modal="true" tabindex="-1"></div>';
     document.body.appendChild(el);
     el.addEventListener('click', (e) => { if (e.target.id === 'gModal') AV.closeModal(); });
+    el.addEventListener('keydown', (e) => {
+      if (e.key !== 'Tab') return;
+      const body = AV.$('#gBody');
+      if (body.querySelector('#consultDialogTitle, #consultBookingTitle')) return;
+      const focusables = AV.$$('button:not([disabled]),a[href],input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])', body)
+        .filter((x) => x.offsetParent !== null);
+      if (!focusables.length) { e.preventDefault(); body.focus(); return; }
+      const first = focusables[0], last = focusables[focusables.length - 1];
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    });
   };
 
   AV.openModal = (html, opts = {}) => {
     AV.ensureModal();
     const root = AV.$('#gModal'), body = AV.$('#gBody');
+    if (!root.classList.contains('on')) AV._modalOpener = document.activeElement;
     body.style.maxWidth = opts.maxWidth || '';
-    body.innerHTML = '<span class="mclose" data-gclose><svg class="i" style="width:16px;height:16px"><use href="#i-x"/></svg></span>' + html;
-    root.classList.add('on');
+    body.innerHTML = '<button type="button" class="mclose" data-gclose aria-label="Zamknij"><svg class="i" style="width:16px;height:16px"><use href="#i-x"/></svg></button>' + html;
+    const heading = body.querySelector('h1,h2,h3');
+    if (heading) {
+      if (!heading.id) heading.id = 'gModalTitle';
+      body.setAttribute('aria-labelledby', heading.id);
+    } else body.removeAttribute('aria-labelledby');
+    body.scrollTop = 0;
     root.scrollTop = 0;
+    root.classList.add('on');
     body.querySelectorAll('[data-gclose]').forEach((b) => b.onclick = AV.closeModal);
     if (opts.onMount) opts.onMount(body);
+    if (!body.contains(document.activeElement)) body.focus();
+    AV.syncA11y();
     return body;
   };
   AV.closeModal = () => {
     const root = AV.$('#gModal');
-    if (root) root.classList.remove('on');
+    if (!root || !root.classList.contains('on')) return;
+    root.classList.remove('on');
+    const opener = AV._modalOpener;
+    AV._modalOpener = null;
+    if (opener && opener.isConnected && typeof opener.focus === 'function') opener.focus();
   };
 
   AV.confirm = (opts) => {

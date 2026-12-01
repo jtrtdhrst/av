@@ -17,7 +17,8 @@ Legenda:
 | Weryfikacja roli Alpha | ✅ | logowanie tokenem użytkownika; cron co 5 min botem, odebranie roli usuwa sesje i pokazuje bramkę |
 | Logowanie demo | ✅ | `POST /auth/demo`, osobne konto `demo-<hash>` per przeglądarka (cookie `av_demo`), dane z `db/demo-state.json`; daty stanu przesuwane na dziś przy seedzie i cyklicznie co 60 min |
 | Wylogowanie | ✅ | usuwa sesję z DB i cookie |
-| „Nie wylogowuj mnie” | ✅ | zapis w stanie; cookie 30 dni |
+| „Nie wylogowuj mnie” | ✅ | zapis w stanie; cookie 30 dni; przełącznik dostępny z klawiatury z `role="switch"` i `aria-checked` |
+| Dostępność logowania | ✅ | ukryty panel aplikacji jest `inert` i `aria-hidden`; zakup, dokumentacja i logowanie to prawdziwe przyciski; fokus wraca do właściwego elementu po zamknięciu nakładki |
 | Profil (imię, e-mail, avatar) | ✅ | imię i avatar zapisują się w stanie; avatar Discord jest domyślny |
 | Subskrypcja (plan, data) | ✅ | z tabeli `users`; data pokazywana tylko, gdy jest ustawiona; ekran wygasłej subskrypcji |
 | Zmiana planu demo | ✅ | przyciski podglądu; nadpisanie serwerowe po odświeżeniu |
@@ -78,7 +79,7 @@ Legenda:
 | Filtry: wszystkie/zyskowne/stratne/otwarte | ✅ | |
 | Filtr oceny A/B/C | ✅ | |
 | Szukanie po parze/emocji/setupie | ✅ | |
-| Szczegóły transakcji | ✅ | MAE/MFE, checklist, notatka, mentor; bez syntetycznego wykresu i kontrolek interwału (wykres playbooka pozostaje) |
+| Szczegóły transakcji | ✅ | MAE/MFE, checklist, notatka, mentor; bez syntetycznego wykresu i kontrolek interwału (wykres playbooka pozostaje); wiersz dziennika otwiera szczegóły także Enterem i spacją, a Escape zamyka tylko wierzchnią warstwę modali |
 | Screeny przed/po | ✅ | upload, drag&drop, Ctrl+V; JPEG w stanie |
 | Dodanie transakcji | ✅ | formularz startuje pusty; wybór konta określa brokera; SL jest obowiązkowy, TP opcjonalny; R:R jest elastyczne i dobierane do setupu; ręczna checklista nie ma minimalnego progu zapisu; ryzyko = \|entry − SL\| × size |
 | Jednostka wielkości pozycji | ✅ | konto ustala jednostki bazowe, kwotę w walucie kwotowanej albo loty/kontrakty; wartości są normalizowane do kanonicznego `size` w jednostkach bazowych przy zapisie i ryzyku; loty wymagają jawnego mnożnika kontraktu |
@@ -131,6 +132,8 @@ Import XLS/XLSX nie jest czytany — zapisz jako CSV (komunikat w UI).
 | Wiele take profitów | ✅ | poziomy TP z procentem pozycji, łączny zysk, ważone R:R i pokrycie pozycji |
 | Reset | ✅ | czyści wybór portfela, R:R i wartości |
 | Kroki obliczeń | ✅ | |
+| Waluta wyników | ✅ | etykieta salda i wszystkie kwoty wyniku używają waluty wybranego portfela (np. PLN, USDT), a nie stałego `$`; brak portfela = waluta ustawień użytkownika |
+| Etykiety pól | ✅ | instrument, saldo, dźwignia, wejście, SL i TP mają programowo powiązane etykiety dla czytników ekranu |
 
 Wyniki kalkulatora nie są zapisywane jako transakcja — to narzędzie pomocnicze. Ostatnie wartości (portfel, instrument, R:R) wracają po przeładowaniu.
 
@@ -212,7 +215,7 @@ Limity liczone są z **zamkniętych** transakcji. Silnik nie zna ruchów śródd
 | Błąd synchronizacji | ✅ | ostatni dobry zestaw pozostaje; UI pokazuje stan „błąd synchronizacji” |
 | Rezerwacja konsultacji | ✅ | wejście z panelu konsultacji na pulpicie; niezależna od synchronizacji, zapis w stanie |
 | Dołącz / przypomnienie | ✅ | „Dołącz” widoczne od 15 minut przed startem; przypomnienie z wyborem 5/15/30/60 min, raz na wydarzenie |
-| Nagrania | ✅ | biblioteka z `state.recordings` z fallbackiem do wbudowanej listy `AV.RECORDINGS`, kategorie (Poranna odprawa, Sesja NY, Warsztat, Q&A, Psychologia), filtr; brak linku = pole do wklejenia, link YouTube odtwarzany w panelu; empty-state zamiast pustej sekcji |
+| Nagrania | ✅ | biblioteka wyłącznie z `state.recordings`; brak danych nie pokazuje fikcyjnej listy demo, tylko empty-state „Nagrania pojawią się tutaj po pierwszym live.”; kategorie i filtr; brak linku = pole do wklejenia, link YouTube odtwarzany w panelu |
 | Postęp kursu i bootcampu | ✅ | postęp kursu liczony z `meta.courseDone` (12 lekcji), bootcamp z `meta.bootcampDone` (6 modułów); checklisty w modalach zapisują się i od razu aktualizują paski |
 | Słownik krypto | ✅ | 55 pojęć w modalu z wyszukiwaniem |
 | Alpha Testy | ✅ | 6 pytań, wynik zapisany w `meta.alphaTestScore` |
