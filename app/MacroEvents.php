@@ -127,7 +127,7 @@ final class MacroEvents
             // TradingView pokrywa również bieżący tydzień, więc udany TV z danymi
             // wystarcza do świeżego kalendarza, gdy ForexFactory jest zablokowany.
             // Pusty TV bez FF to partial: nie ma świeżego potwierdzenia danych.
-            $status = ($ffRows !== null || ($tvRows !== null && $tvRows !== [])) ? 'success' : 'partial';
+            $status = ($tvRows !== null && ($tvRows !== [] || $ffRows !== null)) ? 'success' : 'partial';
             $lastError = $status === 'success' ? null : ($tvError ?: $ffError);
             $this->db->execute(
                 'UPDATE macro_sync_state
