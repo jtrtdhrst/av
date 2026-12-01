@@ -1811,7 +1811,16 @@ try {
     materialType: 'video',
     discordUrl: 'https://discord.com/channels/123456789012345678/1186973732925874217/123456789012345678'
   }];
-  const materialLoaded = await page.evaluate(async () => await AV.loadAcademyMaterials());
+  const materialLoaded = await page.evaluate(async () => {
+    const meBefore = AV.api.me;
+    const planBefore = AV.state.subscription.plan;
+    AV.api.me = Object.assign({}, AV.api.me || {}, { isDemo: false });
+    AV.state.subscription.plan = 'full';
+    const ok = await AV.loadAcademyMaterials();
+    AV.api.me = meBefore;
+    AV.state.subscription.plan = planBefore;
+    return ok;
+  });
   const materialView = await page.evaluate(() => ({
     count: document.querySelectorAll('#recList .rec').length,
     text: document.querySelector('#recList')?.textContent || '',

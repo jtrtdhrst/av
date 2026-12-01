@@ -2287,7 +2287,7 @@
   };
 
   AV.loadAcademyMaterials = async () => {
-    if (!AV.api.online || !AV.api.authenticated) {
+    if (!AV.api.online || !AV.api.authenticated || AV.api.me?.isDemo || AV.state?.subscription?.plan !== 'full') {
       AV.api.academyMaterials = null;
       AV.api.academyMaterialsLoaded = false;
       return false;
