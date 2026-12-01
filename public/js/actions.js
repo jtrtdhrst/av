@@ -54,7 +54,11 @@
     if (v === 'gieldy') { AV.renderExchangeList(); AV.renderEx(AV.exKey); }
     if (v === 'nowa') { AV.renderNewTradeForm(); AV.renderLock(); }
     if (v === 'kalk') AV.loadInstrumentQuotes();
-    if (v === 'akad') { if (AV.renderAcademy) AV.renderAcademy(); if (AV.loadEvents) AV.loadEvents(); }
+    if (v === 'akad') {
+      if (AV.renderAcademy) AV.renderAcademy();
+      if (AV.loadEvents) AV.loadEvents();
+      if (AV.loadAcademyMaterials) AV.loadAcademyMaterials();
+    }
   };
 
   /* ---------- ticker ---------- */
@@ -2260,7 +2264,47 @@
     });
   };
 
-  AV.recordingList = () => (Array.isArray(AV.state?.recordings) ? AV.state.recordings : []);
+  AV.materialToRecording = (material, index = 0) => ({
+    id: 'discord-' + String(material.channelId || '') + '-' + String(material.sourceMessageId || index),
+    title: material.title || 'Nagranie Discord',
+    category: material.category || 'Nagrania',
+    meta: [material.authorName, material.publishedAt ? AV.dateShort(material.publishedAt) : ''].filter(Boolean).join(' · '),
+    url: material.discordUrl || '',
+    description: material.description || '',
+    publishedAt: material.publishedAt || '',
+    materialType: material.materialType || ''
+  });
+
+  AV.recordingList = () => {
+    const imported = Array.isArray(AV.api.academyMaterials?.items) ? AV.api.academyMaterials.items : [];
+    if (imported.length) return imported.map(AV.materialToRecording);
+    const local = Array.isArray(AV.state?.recordings) ? AV.state.recordings : [];
+    const demoSeed = local.length > 0 && !AV.api.me?.isDemo && local.every((row) => {
+      const seed = (AV.RECORDINGS || []).find((item) => item.id === row.id);
+      return !!seed && !row.url && seed.title === row.title;
+    });
+    return demoSeed ? [] : local;
+  };
+
+  AV.loadAcademyMaterials = async () => {
+    if (!AV.api.online || !AV.api.authenticated || AV.api.me?.isDemo || AV.state?.subscription?.plan !== 'full') {
+      AV.api.academyMaterials = null;
+      AV.api.academyMaterialsLoaded = false;
+      return false;
+    }
+    try {
+      const res = await AV.apiFetch('/api/academy/materials?limit=50');
+      if (!res.ok) return false;
+      const data = await res.json();
+      AV.api.academyMaterials = data && Array.isArray(data.items) ? data : { items: [], nextCursor: null, sync: null };
+      AV.api.academyMaterialsLoaded = true;
+      if (AV.renderAcademy) AV.renderAcademy();
+      return true;
+    } catch (err) {
+      AV.api.lastError = err.message;
+      return false;
+    }
+  };
 
   AV.youtubeId = (url) => {
     const m = String(url || '').match(/(?:youtube\.com\/(?:watch\?.*v=|embed\/|shorts\/)|youtu\.be\/)([\w-]{6,})/);

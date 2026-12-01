@@ -66,6 +66,14 @@ const QUOTE_STUB = {
   stale: false
 };
 let quoteRequests = 0;
+let academyMaterialItems = [];
+await context.route('**/api/academy/materials**', (route) => {
+  return route.fulfill({
+    status: 200,
+    contentType: 'application/json; charset=utf-8',
+    body: JSON.stringify({ items: academyMaterialItems, nextCursor: null, sync: { status: 'success' } })
+  });
+});
 await context.route('**/api/quotes**', (route) => {
   quoteRequests++;
   return route.fulfill({
@@ -1792,6 +1800,45 @@ try {
   }));
   log('akademia: „Dołącz” jest dostępny przez cały czas', !liveJoinState.hidden && !!liveJoinState.href && !/15 minut przed startem/.test(liveJoinState.note), JSON.stringify(liveJoinState).slice(0, 180));
 
+  academyMaterialItems = [{
+    channelId: '1186973732925874217',
+    sourceMessageId: '123456789012345678',
+    category: 'Nagrania',
+    title: 'E2E nagranie z Discorda',
+    description: 'Link dodany do wiadomości',
+    authorName: 'Marcin',
+    publishedAt: '2026-12-01T10:00:00Z',
+    materialType: 'video',
+    discordUrl: 'https://discord.com/channels/123456789012345678/1186973732925874217/123456789012345678'
+  }];
+  const materialLoaded = await page.evaluate(async () => {
+    const meBefore = AV.api.me;
+    const planBefore = AV.state.subscription.plan;
+    AV.api.me = Object.assign({}, AV.api.me || {}, { isDemo: false });
+    AV.state.subscription.plan = 'full';
+    const ok = await AV.loadAcademyMaterials();
+    AV.api.me = meBefore;
+    AV.state.subscription.plan = planBefore;
+    return ok;
+  });
+  const materialView = await page.evaluate(() => ({
+    count: document.querySelectorAll('#recList .rec').length,
+    text: document.querySelector('#recList')?.textContent || '',
+    id: document.querySelector('#recList .rec')?.getAttribute('data-recording') || ''
+  }));
+  await page.click('#recList .rec');
+  const materialModal = await page.evaluate(() => ({
+    link: document.querySelector('.modal.on a[href*="discord.com"]')?.getAttribute('href') || ''
+  }));
+  await page.evaluate(() => AV.closeModal());
+  log('akademia: linki z wiadomości Discord trafiają do Ostatnich nagrań',
+    materialLoaded && materialView.count === 1 && materialView.text.includes('E2E nagranie z Discorda')
+      && materialView.id.startsWith('discord-') && /discord\.com\/channels\//.test(materialModal.link),
+    JSON.stringify({ materialLoaded, materialView, materialModal }));
+
+  academyMaterialItems = [];
+  await page.evaluate(() => { AV.api.academyMaterials = null; AV.renderAcademy(); });
+
   const recording = await page.evaluate(() => {
     const rec = AV.state.recordings[0];
     AV.openRecording(rec.id);
@@ -3180,11 +3227,18 @@ try {
 
   const contentA11y = await page.evaluate(async () => {
     const recBefore = AV.state.recordings;
+    const meBefore = AV.api.me;
+    AV.api.academyMaterials = { items: [] };
+    AV.api.me = Object.assign({}, AV.api.me || {}, { isDemo: false });
+    AV.state.recordings = AV.RECORDINGS.map((row) => Object.assign({}, row));
+    AV.renderAcademy();
+    const seededText = document.getElementById('recList')?.textContent || '';
     AV.state.recordings = [];
     AV.renderAcademy();
     const recText = document.getElementById('recList')?.textContent || '';
     const fakeTitle = AV.RECORDINGS?.[0]?.title || '';
     AV.state.recordings = recBefore;
+    AV.api.me = meBefore;
     AV.renderAcademy();
 
     const mcpBefore = AV.api.mcp;
@@ -3199,6 +3253,7 @@ try {
     const toast = document.getElementById('toast');
     await new Promise((resolve) => setTimeout(resolve, 320));
     return {
+      seededHidden: !fakeTitle || !seededText.includes(fakeTitle),
       recordingsEmpty: recText.includes('po pierwszym live') && (!fakeTitle || !recText.includes(fakeTitle)),
       mcpEmptyHidden: emptyDisplay === 'none',
       mcpErrorShown: errorDisplay === 'block',
@@ -3208,7 +3263,7 @@ try {
     };
   });
   log('akademia: brak fikcyjnych nagrań, błąd MCP wyklucza pusty stan, toast jest live region',
-    contentA11y.recordingsEmpty && contentA11y.mcpEmptyHidden && contentA11y.mcpErrorShown
+    contentA11y.seededHidden && contentA11y.recordingsEmpty && contentA11y.mcpEmptyHidden && contentA11y.mcpErrorShown
       && contentA11y.toastRole === 'status' && contentA11y.toastLive === 'polite' && contentA11y.toastVisibility === 'visible',
     JSON.stringify(contentA11y));
 

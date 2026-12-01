@@ -281,6 +281,7 @@ MCP na `mcp.alphavault.pl` udostępnia agentom AI dane właściciela tokenu OAut
 - Backfill i audyt historii mają trwałe checkpointy, są idempotentne i izolują błędy per kanał. HTTP 200 z pustą historią nie potwierdza dostępu do treści. Dostęp do historii i uprzywilejowanej treści są przechowywane osobno; `ready` wymaga potwierdzenia treści i zakończenia backfillu we wszystkich źródłach.
 - Błąd synchronizacji zachowuje ostatni dobry zestaw; usunięcia są miękkie i wynikają wyłącznie z kompletnego audytu, w którym potwierdzono odczyt treści.
 - `GET /api/academy/materials` wymaga sesji, aktualnego potwierdzenia roli i entitlementu `full`; konta demo, solo oraz wygasłe są odrzucane. Endpoint oferuje filtrowanie i keyset pagination, nie wyzwala syncu i zwraca kanoniczne linki do wiadomości źródłowych bez surowych payloadów ani URL-i CDN/załączników.
+- UI „Ostatnie nagrania” mapuje materiały z endpointu na listę: tytuł, kategoria, autor, data publikacji i `discordUrl`; odświeża je przy wejściu w Akademię oraz cyklicznie. Lokalne `state.recordings` są tylko fallbackiem, a zaseedowane demo `rec1..rec5` nie są pokazywane na koncie produkcyjnym.
 
 ## 7. Wymagania niefunkcjonalne
 
@@ -332,6 +333,7 @@ MCP na `mcp.alphavault.pl` udostępnia agentom AI dane właściciela tokenu OAut
 | AC-28 | Własny procent zamyka wskazaną część pozycji i zapisuje ją w `partials`; „Zaproponuj SL i TP” liczy od wpisanej ceny także bez notowań; miesiąc Akademii pokazuje wszystkie wydarzenia dnia przy co najmniej 4 | UI E2E w CI |
 | AC-29 | Wyczyszczenie własnego procentu przywraca preset 100%; duplikat nazwy konta jest odrzucany bez zmiany stanu; render planu w tle nie nadpisuje szkicu po utracie fokusu; tworzenie i usuwanie konta oraz wpłaty przez UI zapisuje się na serwerze | UI E2E w CI |
 | AC-30 | Ekran logowania blokuje fokus w ukrytym panelu (`inert`), a jego akcje są dostępne z klawiatury; przełączniki, chipy, ocena i checklista aktualizują ARIA; wiersz dziennika otwiera się Enterem; Escape zamyka tylko wierzchni modal; nagrania bez danych nie pokazują listy demo; błąd MCP ukrywa pusty stan; kalkulator pokazuje walutę portfela i etykiety pól | UI E2E w CI |
+| AC-31 | „Ostatnie nagrania” pokazują materiały z wiadomości Discord przez `/api/academy/materials`, z linkiem do źródłowej wiadomości; lokalne demo `rec1..rec5` nie pojawia się na koncie produkcyjnym, a brak materiałów daje empty-state | UI E2E w CI |
 
 ## 9. Metryki sukcesu
 

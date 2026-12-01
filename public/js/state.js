@@ -30,6 +30,8 @@
     events: null,
     eventsLoaded: false,
     eventsSync: null,
+    academyMaterials: null,
+    academyMaterialsLoaded: false,
     macroEvents: [],
     macroSync: null,
     macroLoaded: false,
@@ -506,6 +508,8 @@
       AV.api.events = null;
       AV.api.eventsLoaded = false;
       AV.api.eventsSync = null;
+      AV.api.academyMaterials = null;
+      AV.api.academyMaterialsLoaded = false;
       return false;
     }
     try {
@@ -516,6 +520,7 @@
       AV.api.eventsLoaded = true;
       AV.api.eventsSync = data.sync || null;
       if (AV.renderAcademy) AV.renderAcademy();
+      if (AV.loadAcademyMaterials) AV.loadAcademyMaterials();
       return true;
     } catch (err) {
       AV.api.lastError = err.message;

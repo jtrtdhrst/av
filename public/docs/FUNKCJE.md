@@ -217,7 +217,7 @@ Limity liczone są z **zamkniętych** transakcji. Silnik nie zna ruchów śródd
 | Błąd synchronizacji | ✅ | ostatni dobry zestaw pozostaje; UI pokazuje stan „błąd synchronizacji” |
 | Rezerwacja konsultacji | ✅ | wejście z panelu konsultacji na pulpicie; niezależna od synchronizacji, zapis w stanie |
 | Dołącz / przypomnienie | ✅ | „Dołącz” widoczne przez cały czas, gdy wydarzenie ma link; brak blokady 15 minut i komunikatu o odblokowaniu; przypomnienie z wyborem 5/15/30/60 min, raz na wydarzenie |
-| Nagrania | ✅ | biblioteka wyłącznie z `state.recordings`; brak danych nie pokazuje fikcyjnej listy demo, tylko empty-state „Nagrania pojawią się tutaj po pierwszym live.”; kategorie i filtr; brak linku = pole do wklejenia, link YouTube odtwarzany w panelu |
+| Nagrania | ✅ | „Ostatnie nagrania” pokazują materiały z wiadomości Discord przez `/api/academy/materials`: tytuł, autora, datę i link do wiadomości; lista odświeża się przy wejściu w Akademię i cyklicznie. Brak materiałów = lokalne `state.recordings` lub empty-state; zaseedowane demo `rec1..rec5` nie pojawia się na koncie produkcyjnym. Kategorie i filtr; link YouTube z lokalnego wpisu w panelu |
 | Postęp kursu i bootcampu | ✅ | postęp kursu liczony z `meta.courseDone` (12 lekcji), bootcamp z `meta.bootcampDone` (6 modułów); checklisty w modalach zapisują się i od razu aktualizują paski |
 | Słownik krypto | ✅ | 55 pojęć w modalu z wyszukiwaniem |
 | Alpha Testy | ✅ | 6 pytań, wynik zapisany w `meta.alphaTestScore` |

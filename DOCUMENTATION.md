@@ -682,14 +682,14 @@ Zasady:
   - `#acad` — widok tygodnia albo miesiąca; `#acadSeg` przełącza skalę, `[data-aw]` przesuwa okres, `#acadRange` pokazuje zakres,
   - `#liveJoin` jest widoczne przez cały czas, gdy wydarzenie ma link; `#liveJoinNote` nie pokazuje już godziny odblokowania,
   - `#liveRemMin` — 5/15/30/60 minut przypomnienia,
-  - `#recCats` i `#recList` — kategorie i lista z `state.recordings`,
+  - `#recCats` i `#recList` — kategorie i lista z `AV.recordingList()`: najpierw materiały `/api/academy/materials` (tytuł, autor, data, `discordUrl`), a przy braku wpisów lokalne `state.recordings`,
   - `#glossaryCount`, `#alphaTestScore` — liczniki materiałów,
   - `#acadUpdated` — czas ostatniego sukcesu / „nieaktualne” / „błąd synchronizacji”,
   - `#adminEventsCard` — tylko dla admina i tylko gdy są `unassigned`.
 - Akademia nie zawiera osobnej karty konsultacji; jej karta live zajmuje pełną szerokość. Kliknięcie skrótu na pulpicie otwiera modal z limitem wykorzystania, szczegółami wydarzenia tylko wtedy, gdy są dostępne, przypomnieniami, rezerwacją i przejściem do Dziennika.
 - Gdy brak przyszłego wydarzenia Discord, panel może pokazać wyłącznie poprawną, przyszłą rezerwację lokalną; nieprawidłowe i przeszłe rezerwacje pozostają ukryte. Wydarzenie Discord ma pierwszeństwo przed lokalnym wpisem.
 - Dni tygodnia: `PN WT ŚR CZW PT SB ND`; bieżący dzień: `· DZIŚ`.
-- Modal nagrania: brak linku → pole `#recUrlInput` i zapis do `state.recordings[].url`; link YouTube → iframe w panelu, pozostałe → przycisk otwarcia.
+- Modal nagrania: wpis z Discord ma gotowy `discordUrl` i przycisk otwarcia wiadomości; lokalny wpis bez linku → pole `#recUrlInput` i zapis do `state.recordings[].url`; link YouTube → iframe w panelu, pozostałe → przycisk otwarcia.
 - Słownik (`AV.GLOSSARY`), Alpha Testy (`AV.ALPHA_TEST`, wynik w `meta.alphaTestScore`) i złote zasady (`AV.GOLDEN_RULES`) to modale z danych `data.js`.
 
 ### 11.3a. Pulpit, plan dnia, kalkulator, statystyki i makro
@@ -705,7 +705,7 @@ Zasady:
 - `AV.enhanceA11y()`/`AV.syncA11y()` nadają semantykę klawiaturową elementom interaktywnym: chipy grup wyboru mają `role="button"` + `aria-pressed`, przełączniki `[data-setting]` i `#remember` `role="switch"` + `aria-checked`, ocena `#qaG`/`#gp` `role="radio"`, zgody zakupu `role="checkbox"`, checklista `.cl` `role="checkbox"`. Enter/spacja wywołują klik, a po zmianie klas ARIA jest odświeżane. Wiersze dziennika mają `tabindex="0"`, `role="button"` i obsługę Enter/spacji.
 - `AV.openModal()` ustawia `aria-labelledby` z pierwszego nagłówka, fokusuje `#gBody`, zapamiętuje opener i przywraca fokus w `AV.closeModal()`. `#gModal` ma trap Tab (poza modalem konsultacji, który ma własny). Escape w `bindMisc()` zamyka tylko wierzchni `.modal.on`, więc potwierdzenie nie zamyka leżącego pod nim modala transakcji.
 - Toast `#toast` ma `role="status"`, `aria-live="polite"` i `visibility:hidden` poza stanem `.on`, więc ukryty komunikat nie zostaje w drzewie dostępności. `.pro` jest `visibility:hidden` poza `.on`.
-- Nagrania Akademii czytają wyłącznie `state.recordings`; brak danych daje empty-state zamiast wbudowanej listy demo. Błąd MCP (`AV.api.mcp.error`) ukrywa `#mcpPendingEmpty`, a `loadMcpProposals()` robi to także w `catch`, więc komunikat błędu i pusty stan nie występują jednocześnie.
+- `AV.loadAcademyMaterials()` pobiera `GET /api/academy/materials?limit=50` i zapisuje `items` w `AV.api.academyMaterials`; jest wołane przy wejściu w Akademię, po `loadEvents()` i w cyklu odświeżania. `AV.materialToRecording()` mapuje `title`, `category`, `authorName`, `publishedAt` i `discordUrl` na wpis `#recList`. Lista pokazuje najpierw wpisy z Discord, a `state.recordings` dopiero jako fallback. Zaseedowane demo `rec1..rec5` są ukrywane dla konta innego niż demo, więc produkcja nie pokazuje fikcyjnych nagrań. Błąd MCP (`AV.api.mcp.error`) ukrywa `#mcpPendingEmpty`, a `loadMcpProposals()` robi to także w `catch`.
 - Jednostka wielkości i broker w formularzu dziennika pochodzą z wybranego konta (`units`, `quote`, `lots`). Kwoty quote są dzielone przez cenę wejścia, a loty przez jawny mnożnik kontraktu, po czym `trade.size` jest zapisywane w kanonicznych jednostkach bazowych. Ryzyko liczy się z `abs(entry - SL) × size bazowe`; przy lotach bez mnożnika nie można zapisać wielkości pozycji.
 - Ręczna checklista transakcji jest dobrowolna i nie blokuje zapisu przy niepełnym wyniku; dokładne zaznaczenia są odtwarzane podczas edycji. Zapis wymaga SL, a R:R może być dowolne zgodne z setupem.
 - Zapis nowej transakcji resetuje filtry dziennika i przełącza widok na dziennik.
@@ -744,7 +744,7 @@ Zasady:
 - `/` (przez `index.php`) dokleja do skryptów `?v=<max mtime js>`; zmiana JS zmienia URL, więc cache-first service workera nie poda starej wersji po deployu.
 - `sw.js` cache'uje powłokę (HTML/JS/ikony), ale **nie** cache'uje `/api/` ani `/auth/`; nawigacja jest network-first z fallbackiem offline.
 - `AV.pwa.notify()` używa `registration.showNotification()` (iOS/Android) albo `Notification` w przeglądarce; `notifyTradeClosed()` wysyła deep link `/?qa=<tradeId>`.
-- Nagrania Akademii korzystają wyłącznie z `state.recordings`: kategoria, opis i opcjonalny `url`. Brak danych nie uruchamia fallbacku `AV.RECORDINGS`, tylko empty-state. Link YouTube jest odtwarzany w panelu (iframe), inne linki otwierają się w nowej karcie; brak linku to pole do jego dodania, bez fałszywego playera.
+- Nagrania Akademii korzystają najpierw z materiałów Discord (`/api/academy/materials`): kategoria, autor, data i kanoniczny `discordUrl` wiadomości. Dopiero gdy API nie zwróci wpisów, używane są lokalne `state.recordings`. Link YouTube z lokalnego wpisu jest odtwarzany w panelu (iframe), link Discord otwiera wiadomość w nowej karcie; brak linku to pole do jego dodania, bez fałszywego playera.
 - Notowania instrumentów są pobierane dopiero po wejściu w `#/kalkulator`; start nie wysyła trzech zapytań `/api/quotes`.
 - `notificationclick` fokusuje istniejące okno albo otwiera nowe z deep linkiem; `AV.quickAddFromUrl()` otwiera modal i czyści parametr z URL.
 - `AV.openQuickAdd()` wybiera transakcję: wskazany `id` → najnowsza bez emocji/oceny → najnowsza zamknięta → najnowsza. Modal pokazuje prawdziwe dane, nie statyczny BTC.
