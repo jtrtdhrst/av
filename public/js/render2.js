@@ -305,7 +305,7 @@
     const proposals = Array.isArray(data?.proposals) ? data.proposals : [];
     section.style.display = '';
     AV.setText('#mcpPendingCount', proposals.length + ' ' + (proposals.length === 1 ? 'OCZEKUJĄCA' : 'OCZEKUJĄCYCH'));
-    AV.show('#mcpPendingEmpty', proposals.length === 0);
+    AV.show('#mcpPendingEmpty', proposals.length === 0 && !data?.error);
     const error = $('#mcpPendingError');
     if (error) {
       error.style.display = data?.error ? 'block' : 'none';
@@ -345,6 +345,7 @@
       return true;
     } catch (err) {
       AV.api.mcpError = err.message;
+      AV.show('#mcpPendingEmpty', false);
       const error = $('#mcpPendingError');
       if (error) {
         error.style.display = 'block';
@@ -739,8 +740,7 @@
       }
     }
 
-    const savedRecs = Array.isArray(s.recordings) ? s.recordings : [];
-    const recs = savedRecs.length ? savedRecs : (AV.RECORDINGS || []);
+    const recs = Array.isArray(s.recordings) ? s.recordings : [];
     if (!AV.ui.recCat) AV.ui.recCat = 'Wszystkie';
     const cats = ['Wszystkie'].concat(Array.from(new Set(recs.map((r) => r.category).filter(Boolean))));
     if (!cats.includes(AV.ui.recCat)) AV.ui.recCat = 'Wszystkie';
@@ -1280,7 +1280,13 @@
       let v = s.settings[k];
       if (k === 'remember') v = s.settings.remember;
       el.classList.toggle('on', !!v);
+      el.setAttribute('aria-checked', v ? 'true' : 'false');
     });
+    const remember = $('#remember');
+    if (remember) {
+      remember.classList.toggle('on', !!s.settings.remember);
+      remember.setAttribute('aria-checked', s.settings.remember ? 'true' : 'false');
+    }
     AV.setVal('#maxLosses', s.settings.maxLosses);
     AV.setVal('#maxDailyLoss', s.settings.maxDailyLoss);
     $$('#blockChips .chip').forEach((c) => c.classList.toggle('on', c.dataset.block === s.settings.block));
@@ -1335,6 +1341,7 @@
     AV.setText('#expTrades', AV.includedTrades(s).length);
     AV.setText('#expDays', new Set(AV.includedTrades(s).map((t) => AV.dateKey(new Date(t.date)))).size);
     AV.setText('#expBadges', AV.badges(s).filter((b) => b.done).length);
+    if (AV.syncShellInert) AV.syncShellInert();
   };
 
   /* ---------- wszystko ---------- */
@@ -1359,5 +1366,6 @@
     AV.renderExchangeList();
     AV.renderSettings();
     AV.renderNewTradeForm();
+    if (AV.syncA11y) AV.syncA11y();
   };
 })();

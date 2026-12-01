@@ -279,6 +279,7 @@
     setTimeout(() => {
       AV.login(AV.state.settings.remember);
       $('#auth').classList.add('hide');
+      AV.syncShellInert();
       $('#enter').style.opacity = 1;
       $('#asteps').classList.remove('on');
       steps.forEach((x) => x.classList.remove('ok'));
@@ -718,8 +719,18 @@
       const tr = e.target.closest('tr[data-id]');
       if (tr) AV.openTrade(tr.dataset.id);
     });
+    $('#tbody')?.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      const tr = e.target.closest('tr[data-id]');
+      if (!tr) return;
+      e.preventDefault();
+      AV.openTrade(tr.dataset.id);
+    });
     $('#tm')?.addEventListener('click', (e) => {
-      if (e.target.id === 'tm' || e.target.closest('#mc')) $('#tm').classList.remove('on');
+      if (e.target.id === 'tm' || e.target.closest('#mc')) {
+        $('#tm').classList.remove('on');
+        if (AV._tradeOpener?.isConnected) AV._tradeOpener.focus();
+      }
     });
     document.addEventListener('click', (e) => {
       const ed = e.target.closest('[data-trade-edit]');
@@ -1478,6 +1489,10 @@
     const raw = account?.balance;
     return raw == null || String(raw).trim() === '' ? '' : String(AV.pnum(raw));
   };
+  AV.calcCurrency = () => {
+    const account = (AV.state?.accounts || []).find((row) => row.id === AV.calc.accountId);
+    return (account && account.currency) || AV.curLabel() || 'USDT';
+  };
   AV.calcRR = () => {
     if (AV.calc.rrMode === 'custom') {
       const n = AV.pnum(AV.calc.rrCustom);
@@ -1673,6 +1688,8 @@
   AV.calcResult = () => {
     const bal = AV.pnum($('#cBal').value), risk = AV.pnum($('#cRisk').value), lev = Math.max(1, AV.pnum($('#cLev').value));
     const en = AV.pnum($('#cEn').value), sl = AV.pnum($('#cSl').value), tp = AV.pnum($('#cTp').value);
+    const cur = AV.calcCurrency();
+    AV.setText('#cBalLabel', 'Saldo konta (' + cur + ')');
     const fxMode = AV.calc.mode !== 'crypto';
     AV.setText('#rMainL', fxMode ? 'Wielkość pozycji (MT4 / MT5)' : 'Za tę kwotę wejdź w trade');
     AV.setText('#rNotL', fxMode ? 'Odległość SL' : 'Wartość pozycji');
@@ -1708,16 +1725,16 @@
       const instrument = AV.INST.crypto[+$('#cInst').value || 0]?.[0] || 'BTCUSDT';
       const baseUnit = String(instrument).split('/')[0].replace(/(?:USDT|USDC|BUSD|USD)$/i, '') || 'units';
       AV.setText('#rMainL', 'Wielkość pozycji (' + baseUnit + ')');
-      AV.setText('#rMainH', 'Notional ' + AV.fmt(no, 2) + ' $ · depozyt ' + AV.fmt(mg, 2) + ' $ przy dźwigni ' + lev + '× · ryzyko ' + AV.fmt(ml, 2) + ' $');
+      AV.setText('#rMainH', 'Notional ' + AV.fmt(no, 2) + ' ' + cur + ' · depozyt ' + AV.fmt(mg, 2) + ' ' + cur + ' przy dźwigni ' + lev + '× · ryzyko ' + AV.fmt(ml, 2) + ' ' + cur);
       AV.setText('#rNotL', 'Wartość pozycji (notional)');
-      set(AV.fmt(quantity, 6) + ' ' + baseUnit, '−' + AV.fmt(ml) + ' $', tp ? '+' + AV.fmt(pf) + ' $' : '—', AV.fmt(no) + ' $', tp ? '1 : ' + AV.fmt(rr, 2) : '—', rrh);
+      set(AV.fmt(quantity, 6) + ' ' + baseUnit, '−' + AV.fmt(ml) + ' ' + cur, tp ? '+' + AV.fmt(pf) + ' ' + cur : '—', AV.fmt(no) + ' ' + cur, tp ? '1 : ' + AV.fmt(rr, 2) : '—', rrh);
       AV.setHTML('#rSteps', AV.stepsHTML([
-        ['Max strata', 'saldo × ryzyko', '<b>' + AV.fmt(ml) + ' $</b>'],
+        ['Max strata', 'saldo × ryzyko', '<b>' + AV.fmt(ml) + ' ' + cur + '</b>'],
         ['Odległość SL', '|wejście − SL| ÷ wejście', '<b>' + AV.fmt(slP * 100, 2) + '%</b>'],
         ['Ilość bazowa', 'max strata ÷ |wejście − SL|', '<b>' + AV.fmt(quantity, 6) + ' ' + baseUnit + '</b>'],
-        ['Wartość pozycji', 'ilość bazowa × wejście', '<b>' + AV.fmt(no) + ' $</b>'],
-        ['Depozyt', 'wartość pozycji ÷ dźwignia', '<b>' + AV.fmt(mg) + ' $</b>'],
-        ['Zysk przy TP', 'wartość × TP%', tp ? '<b>' + AV.fmt(pf) + ' $</b>' : '—']
+        ['Wartość pozycji', 'ilość bazowa × wejście', '<b>' + AV.fmt(no) + ' ' + cur + '</b>'],
+        ['Depozyt', 'wartość pozycji ÷ dźwignia', '<b>' + AV.fmt(mg) + ' ' + cur + '</b>'],
+        ['Zysk przy TP', 'wartość × TP%', tp ? '<b>' + AV.fmt(pf) + ' ' + cur + '</b>' : '—']
       ]));
     } else {
       const x = AV.INST[AV.calc.mode][+$('#cInst').value || 0];
@@ -1725,15 +1742,15 @@
       const pv = AV.pipVal(x, en), lots = ml / (sp * pv), pf = lots * tpp * pv;
       const u = x[2] === 'ind' ? 'pkt' : 'pips';
       AV.setText('#rMainL', 'Wielkość pozycji (MT4 / MT5)');
-      AV.setText('#rMainH', '1 lot · ' + AV.fmt(pv, 2) + ' $ za ' + (u === 'pkt' ? 'punkt' : 'pip') + ' · sprawdź specyfikację u brokera');
+      AV.setText('#rMainH', '1 lot · ' + AV.fmt(pv, 2) + ' ' + cur + ' za ' + (u === 'pkt' ? 'punkt' : 'pip') + ' · sprawdź specyfikację u brokera');
       AV.setText('#rNotL', 'Odległość SL');
-      set(AV.fmt(lots, 2) + ' lota', '−' + AV.fmt(ml) + ' $', tp ? '+' + AV.fmt(pf) + ' $' : '—', AV.fmt(sp, 1) + ' ' + u, tp ? '1 : ' + AV.fmt(rr, 2) : '—', rrh);
+      set(AV.fmt(lots, 2) + ' lota', '−' + AV.fmt(ml) + ' ' + cur, tp ? '+' + AV.fmt(pf) + ' ' + cur : '—', AV.fmt(sp, 1) + ' ' + u, tp ? '1 : ' + AV.fmt(rr, 2) : '—', rrh);
       AV.setHTML('#rSteps', AV.stepsHTML([
-        ['Max strata', 'saldo × ryzyko', '<b>' + AV.fmt(ml) + ' $</b>'],
+        ['Max strata', 'saldo × ryzyko', '<b>' + AV.fmt(ml) + ' ' + cur + '</b>'],
         ['SL w ' + u, '|wejście − SL| ÷ ' + pip, '<b>' + AV.fmt(sp, 1) + '</b>'],
-        ['Wartość ' + (u === 'pkt' ? 'punktu' : 'pipsa'), 'na 1 lot', '<b>' + AV.fmt(pv, 2) + ' $</b>'],
+        ['Wartość ' + (u === 'pkt' ? 'punktu' : 'pipsa'), 'na 1 lot', '<b>' + AV.fmt(pv, 2) + ' ' + cur + '</b>'],
         ['Loty', 'max strata ÷ (SL × wartość)', '<b>' + AV.fmt(lots, 2) + '</b>'],
-        ['Zysk przy TP', 'loty × TP × wartość', tp ? '<b>' + AV.fmt(pf) + ' $</b>' : '—']
+        ['Zysk przy TP', 'loty × TP × wartość', tp ? '<b>' + AV.fmt(pf) + ' ' + cur + '</b>' : '—']
       ]));
     }
   };
@@ -1795,11 +1812,12 @@
     const rr = slP > 0 ? weightedMove / slP : null;
     const notional = slP > 0 && bal > 0 && risk > 0 ? (bal * risk / 100) / slP : null;
     const profit = notional != null ? notional * weightedMove * Math.min(weight, 100) / 100 : null;
-    AV.setText('#tpOut', 'Łączny zysk przy TP: ' + (profit != null ? AV.signed(profit, 2, ' $') : '—') + ' · ważone R:R ' + (rr != null ? '1 : ' + AV.fmt(rr, 2) : '—') + ' · pokrycie ' + AV.fmt(weight, 2) + '% pozycji');
+    AV.setText('#tpOut', 'Łączny zysk przy TP: ' + (profit != null ? AV.signed(profit, 2, ' ' + AV.calcCurrency()) : '—') + ' · ważone R:R ' + (rr != null ? '1 : ' + AV.fmt(rr, 2) : '—') + ' · pokrycie ' + AV.fmt(weight, 2) + '% pozycji');
   };
   AV.suggestSize = () => {
     const bal = AV.pnum($('#cBal')?.value), risk = AV.pnum($('#cRisk')?.value);
     const en = AV.pnum($('#cEn')?.value), sl = AV.pnum($('#cSl')?.value), lev = Math.max(1, AV.pnum($('#cLev')?.value));
+    const cur = AV.calcCurrency();
     if (!(bal > 0) || !(risk > 0) || !(en > 0) || !(sl > 0)) { AV.toast('Podaj saldo, ryzyko, cenę wejścia i stop loss'); return; }
     if (AV.calc.dir === 'long' ? sl >= en : sl <= en) { AV.toast('Stop loss jest po złej stronie wejścia'); return; }
     AV.calcResult();
@@ -1811,15 +1829,15 @@
       const baseUnit = String(instrument).split('/')[0].replace(/(?:USDT|USDC|BUSD|USD)$/i, '') || 'units';
       AV.setText('#rMainL', 'Proponowana wielkość pozycji (' + baseUnit + ')');
       AV.setText('#rMain', AV.fmt(quantity, 6) + ' ' + baseUnit);
-      AV.setText('#rMainH', 'Notional ' + AV.fmt(notional, 2) + ' $ · depozyt ' + AV.fmt(margin, 2) + ' $ przy dźwigni ' + lev + '× · ryzyko ' + AV.fmt(ml, 2) + ' $');
-      AV.toast('Wielkość pozycji: ' + AV.fmt(quantity, 6) + ' ' + baseUnit + ', ryzyko ' + AV.fmt(ml, 2) + ' $');
+      AV.setText('#rMainH', 'Notional ' + AV.fmt(notional, 2) + ' ' + cur + ' · depozyt ' + AV.fmt(margin, 2) + ' ' + cur + ' przy dźwigni ' + lev + '× · ryzyko ' + AV.fmt(ml, 2) + ' ' + cur);
+      AV.toast('Wielkość pozycji: ' + AV.fmt(quantity, 6) + ' ' + baseUnit + ', ryzyko ' + AV.fmt(ml, 2) + ' ' + cur);
     } else {
       const x = AV.INST[AV.calc.mode][+$('#cInst').value || 0];
       const pip = x[3], sp = Math.abs(en - sl) / pip, pv = AV.pipVal(x, en), lots = ml / (sp * pv);
       AV.setText('#rMainL', 'Proponowana wielkość pozycji');
       AV.setText('#rMain', AV.fmt(lots, 2) + ' lota');
-      AV.setText('#rMainH', 'SL ' + AV.fmt(sp, 1) + ' pipsa · ryzyko ' + AV.fmt(ml, 2) + ' $');
-      AV.toast('Wchodzisz ' + AV.fmt(lots, 2) + ' lota, ryzykując ' + AV.fmt(ml, 2) + ' $');
+      AV.setText('#rMainH', 'SL ' + AV.fmt(sp, 1) + ' pipsa · ryzyko ' + AV.fmt(ml, 2) + ' ' + cur);
+      AV.toast('Wchodzisz ' + AV.fmt(lots, 2) + ' lota, ryzykując ' + AV.fmt(ml, 2) + ' ' + cur);
     }
     $('#rMain')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   };
@@ -2242,10 +2260,7 @@
     });
   };
 
-  AV.recordingList = () => {
-    const saved = Array.isArray(AV.state?.recordings) ? AV.state.recordings : [];
-    return saved.length ? saved : (AV.RECORDINGS || []);
-  };
+  AV.recordingList = () => (Array.isArray(AV.state?.recordings) ? AV.state.recordings : []);
 
   AV.youtubeId = (url) => {
     const m = String(url || '').match(/(?:youtube\.com\/(?:watch\?.*v=|embed\/|shorts\/)|youtu\.be\/)([\w-]{6,})/);
@@ -2760,6 +2775,7 @@
     const k = el.dataset.setting;
     el.classList.toggle('on');
     const on = el.classList.contains('on');
+    el.setAttribute('aria-checked', on ? 'true' : 'false');
     AV.state.settings[k] = on;
     if (k === 'macroBefore' || k === 'pushLimit') { if (on) AV.ensurePermission(); }
     AV.saveNow();
@@ -2904,8 +2920,8 @@
       e.preventDefault();
       const tpl = $('#t-' + d.dataset.doc);
       if (!tpl) return;
-      AV.setHTML('#docB', '<span class="mclose" data-close="docM">' + AV.ic('x', 'width:16px;height:16px') + '</span>' + tpl.innerHTML);
-      $('#docM').classList.add('on'); $('#docM').scrollTop = 0;
+      AV.setHTML('#docB', '<button type="button" class="mclose" data-close="docM" aria-label="Zamknij">' + AV.ic('x', 'width:16px;height:16px') + '</button>' + tpl.innerHTML);
+      $('#docM').classList.add('on'); $('#docM').scrollTop = 0; AV.syncA11y();
     });
     $('#docM')?.addEventListener('click', (e) => { if (e.target.id === 'docM' || e.target.closest('[data-close]')) $('#docM').classList.remove('on'); });
     $('#buyM')?.addEventListener('click', (e) => { if (e.target.id === 'buyM') $('#buyM').classList.remove('on'); });
@@ -3028,11 +3044,20 @@
     }));
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
-        $$('.modal').forEach((m) => m.classList.remove('on'));
-        $('#mw')?.classList.remove('open');
-        $('#pro')?.classList.remove('on');
-        document.body.classList.remove('nav-open');
-        $('#navToggle')?.setAttribute('aria-expanded', 'false');
+        const open = $$('.modal.on');
+        const top = open[open.length - 1];
+        if (top) {
+          if (top.id === 'gModal') AV.closeModal();
+          else {
+            top.classList.remove('on');
+            if (top.id === 'tm' && AV._tradeOpener?.isConnected) AV._tradeOpener.focus();
+          }
+        } else {
+          $('#mw')?.classList.remove('open');
+          $('#pro')?.classList.remove('on');
+          document.body.classList.remove('nav-open');
+          $('#navToggle')?.setAttribute('aria-expanded', 'false');
+        }
       }
     });
     $('#mwAll')?.addEventListener('click', () => { AV.showView('kal'); $('#mw').classList.remove('open'); });
@@ -3043,12 +3068,13 @@
     });
     $('#remember')?.addEventListener('click', () => {
       const on = $('#remember').classList.toggle('on');
+      $('#remember').setAttribute('aria-checked', on ? 'true' : 'false');
       AV.state.settings.remember = on; AV.saveNow();
     });
     $('#enter')?.addEventListener('click', AV.enterApp);
     $('#logout')?.addEventListener('click', async () => {
       if (AV.api.online) { await AV.serverLogout(); location.href = '/'; return; }
-      AV.logout(); $('#auth').classList.remove('hide'); AV.toast('Wylogowano');
+      AV.logout(); $('#auth').classList.remove('hide'); AV.syncShellInert(true); AV.toast('Wylogowano');
     });
     window.addEventListener('hashchange', () => { if (AV.isLoggedIn()) AV.showView(AV.viewFromHash()); });
     // akordeony w modalu QA
@@ -3073,8 +3099,10 @@
       $('#auth').classList.add('hide');
       AV.showAccessGate('Sesja wygasła. Zaloguj się ponownie — dostęp wymaga aktywnej roli Alpha.');
     } else $('#auth').classList.remove('hide');
-    $('#roleCheck')?.addEventListener('click', async () => {
-      const btn = $('#roleCheck');
+    AV.enhanceA11y();
+    AV.syncShellInert(true);
+    $('#roleRecheck')?.addEventListener('click', async () => {
+      const btn = $('#roleRecheck');
       if (btn) btn.disabled = true;
       try {
         const res = await AV.apiFetch('/api/me');
@@ -3141,6 +3169,7 @@
     setTimeout(() => { AV.macroNotify(); AV.checkLiveReminder(); if (AV.propNotify) AV.propNotify(); }, 4000);
     AV.showView(AV.viewFromHash());
     if (AV.state.subscription.expired) AV.renderExpired();
+    AV.syncShellInert();
     AV.ready = true;
     window.AV = AV;
     if (AV.isLoggedIn()) AV.quickAddFromUrl();
