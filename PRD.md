@@ -134,6 +134,7 @@ Każdy widok ma czytelny adres w hashu (`#/dziennik`, `#/akademia`, `#/podatki`,
 - polskie dni tygodnia, oznaczenie `DZIŚ`,
 - sortowanie chronologiczne po rzeczywistym timestampie,
 - wiele wydarzeń jednego dnia; widok miesiąca pokazuje nazwę i godzinę każdego z nich, także gdy jest ich więcej niż 3,
+- link „Dołącz” jest dostępny przez cały czas, gdy wydarzenie ma adres; bez blokady 15 minut i komunikatu o odblokowaniu,
 - godzina `HH:mm`, liczba zainteresowanych, jeśli dostępna,
 - brak wpisanych na stałe godzin i tytułów.
 

@@ -668,33 +668,19 @@
     showEl('#liveTop', !!live);
     showEl('#liveSep', !!live);
     const join = document.querySelector('#liveJoin');
-    let joinOpen = false, joinOpensAt = null;
-    if (live && live.startAt) {
-      const startMs = new Date(live.startAt).getTime();
-      const endMs = live.endAt ? new Date(live.endAt).getTime() : startMs + 3 * 3600 * 1000;
-      const nowMs = Date.now();
-      joinOpen = nowMs >= startMs - 15 * 60 * 1000 && nowMs <= endMs;
-      joinOpensAt = new Date(startMs - 15 * 60 * 1000);
-    }
     if (join) {
       if (live && live.url) {
         join.href = live.url;
-        join.style.display = joinOpen ? '' : 'none';
+        join.style.display = '';
       } else {
         join.removeAttribute('href');
         join.style.display = 'none';
       }
     }
-    if (live && live.url && !joinOpen && joinOpensAt) {
-      AV.setText('#liveJoinNote', 'Przycisk „Dołącz” odblokuje się 15 minut przed startem, o ' + AV.timeFmt(joinOpensAt, s) + '.');
-    } else if (live && joinOpen) {
-      AV.setText('#liveJoinNote', 'Dołączanie otwarte — wejdź na Discorda.');
-    } else {
-      AV.setText('#liveJoinNote', '');
-    }
+    AV.setText('#liveJoinNote', '');
     showEl('#liveRem', !!live);
     showEl('#liveRemMin', !!live);
-    showEl('#liveJoinNote', !!live);
+    showEl('#liveJoinNote', false);
     const remMins = [5, 15, 30, 60].includes(Number(s.settings.liveReminderMinutes)) ? Number(s.settings.liveReminderMinutes) : 15;
     const remSel = document.querySelector('#liveRemMin');
     if (remSel) remSel.value = String(remMins);

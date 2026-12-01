@@ -1790,7 +1790,7 @@ try {
     hidden: getComputedStyle(document.querySelector('#liveJoin')).display === 'none',
     note: document.querySelector('#liveJoinNote')?.textContent || ''
   }));
-  log('akademia: „Dołącz” dopiero 15 min przed startem', liveJoinState.hidden && /15 minut przed startem/.test(liveJoinState.note), JSON.stringify(liveJoinState).slice(0, 180));
+  log('akademia: „Dołącz” jest dostępny przez cały czas', !liveJoinState.hidden && !!liveJoinState.href && !/15 minut przed startem/.test(liveJoinState.note), JSON.stringify(liveJoinState).slice(0, 180));
 
   const recording = await page.evaluate(() => {
     const rec = AV.state.recordings[0];

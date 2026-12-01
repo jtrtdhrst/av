@@ -680,7 +680,7 @@ Zasady:
   - `#liveTitle`, `#liveWho`, `#liveWhen`, `#liveCd`,
   - `#liveTop` oraz `#consultTopText` — etykietę globalnego skrótu konsultacji; skrót pozostaje dostępny również bez nadchodzącego wydarzenia,
   - `#acad` — widok tygodnia albo miesiąca; `#acadSeg` przełącza skalę, `[data-aw]` przesuwa okres, `#acadRange` pokazuje zakres,
-  - `#liveJoin` jest widoczne tylko od 15 minut przed startem; przed oknem `#liveJoinNote` podaje godzinę odblokowania,
+  - `#liveJoin` jest widoczne przez cały czas, gdy wydarzenie ma link; `#liveJoinNote` nie pokazuje już godziny odblokowania,
   - `#liveRemMin` — 5/15/30/60 minut przypomnienia,
   - `#recCats` i `#recList` — kategorie i lista z `state.recordings`,
   - `#glossaryCount`, `#alphaTestScore` — liczniki materiałów,

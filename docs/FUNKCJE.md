@@ -214,7 +214,7 @@ Limity liczone są z **zamkniętych** transakcji. Silnik nie zna ruchów śródd
 | Puste pola | ✅ | brak tekstów zastępczych, brak domyślnego 20:00 |
 | Błąd synchronizacji | ✅ | ostatni dobry zestaw pozostaje; UI pokazuje stan „błąd synchronizacji” |
 | Rezerwacja konsultacji | ✅ | wejście z panelu konsultacji na pulpicie; niezależna od synchronizacji, zapis w stanie |
-| Dołącz / przypomnienie | ✅ | „Dołącz” widoczne od 15 minut przed startem; przypomnienie z wyborem 5/15/30/60 min, raz na wydarzenie |
+| Dołącz / przypomnienie | ✅ | „Dołącz” widoczne przez cały czas, gdy wydarzenie ma link; brak blokady 15 minut i komunikatu o odblokowaniu; przypomnienie z wyborem 5/15/30/60 min, raz na wydarzenie |
 | Nagrania | ✅ | biblioteka wyłącznie z `state.recordings`; brak danych nie pokazuje fikcyjnej listy demo, tylko empty-state „Nagrania pojawią się tutaj po pierwszym live.”; kategorie i filtr; brak linku = pole do wklejenia, link YouTube odtwarzany w panelu |
 | Postęp kursu i bootcampu | ✅ | postęp kursu liczony z `meta.courseDone` (12 lekcji), bootcamp z `meta.bootcampDone` (6 modułów); checklisty w modalach zapisują się i od razu aktualizują paski |
 | Słownik krypto | ✅ | 55 pojęć w modalu z wyszukiwaniem |
