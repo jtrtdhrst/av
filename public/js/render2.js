@@ -726,9 +726,10 @@
       }
     }
 
-    const recs = Array.isArray(s.recordings) ? s.recordings : [];
+    const allRecs = AV.recordingList ? AV.recordingList() : [];
+    const recs = allRecs.slice(0, 8);
     if (!AV.ui.recCat) AV.ui.recCat = 'Wszystkie';
-    const cats = ['Wszystkie'].concat(Array.from(new Set(recs.map((r) => r.category).filter(Boolean))));
+    const cats = ['Wszystkie'].concat(Array.from(new Set(allRecs.map((r) => r.category).filter(Boolean))));
     if (!cats.includes(AV.ui.recCat)) AV.ui.recCat = 'Wszystkie';
     AV.setHTML('#recCats', cats.length > 1 ? cats.map((c) => '<button type="button" class="chip ' + (c === AV.ui.recCat ? 'on' : '') + '" data-rcat="' + AV.attr(c) + '">' + AV.esc(c) + '</button>').join('') : '');
     const visibleRecs = recs.filter((r) => AV.ui.recCat === 'Wszystkie' || r.category === AV.ui.recCat);
