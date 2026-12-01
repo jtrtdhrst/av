@@ -241,6 +241,7 @@ Kalendarz makro i widget „MAKRO · ten tydzień” korzystają z jednego, wsp�
 
 - bieżący pełny tydzień z feedu ForexFactory; poprzedni pełny tydzień oraz pełne tygodnie +1, +2 i +3 z TradingView (granice poniedziałek–poniedziałek, koniec wyłączny), także przy cold-starcie pustej bazy,
 - przy nakładaniu okien ForexFactory ma priorytet; rekordy TradingView poza oknem FF pozostają aktywne,
+- TradingView obejmuje również bieżący tydzień i jest fallbackiem, gdy ForexFactory jest chwilowo zablokowany; wtedy sync kończy się sukcesem, a błąd FF nie pokazuje ostrzeżenia w UI,
 - API filtruje wydarzenia w granicach 14 dni wstecz i około 35 dni naprzód; rzeczywiste przyszłe pokrycie feedów kończy się na pełnym tygodniu TradingView +3. Nawigacja kalendarza obejmuje poprzedni tydzień oraz tygodnie bieżący i +1…+3,
 - tylko publikacje ★★ i ★★★ (Low/Holiday pomijane), czasy w UTC + oryginalne ISO,
 - UPSERT bez duplikatów i soft delete po braku w feedzie,

@@ -160,8 +160,8 @@ CI uruchamia `tests/macro-events.test.php`; AV-engineer nie uruchamia tej suite 
 - soft delete ograniczony do zakresu danego feedu; ForexFactory nie usuwa dalszych tygodni TradingView,
 - pusty sukces czyści wyłącznie własny zakres, a brak jawnych granic nie czyści danych,
 - poprawna lista feedu zawierająca wyłącznie rekordy odfiltrowane soft-delete'uje stare dane w swoim oknie; pusty obiekt JSON, nieprawidłowy kraj FF i niepoprawne `importance` TV są błędami i nie czyszczą dobrych danych,
-- błędy TradingView i ForexFactory w `sync()` zapisują `partial`/`error`, `lastError`, zachowują `lastSuccessAt` i ostatnie dobre rekordy,
-- `syncState` (status, świeżość, licznik i błąd częściowego feedu); UI sygnalizuje `partial`/`error`/stale bez czyszczenia danych.
+- błąd ForexFactory przy udanym TradingView daje `success` i świeży kalendarz z TV; błąd TradingView przy udanym FF daje `partial`; błąd obu feedów daje `error`, `lastError` i zachowuje ostatnie dobre rekordy,
+- `syncState` (status, świeżość, licznik i błąd częściowego feedu); UI sygnalizuje tylko rzeczywiste `partial`/`error`/stale bez czyszczenia danych.
 
 Suite używa bazy testowej skonfigurowanej przez workflow CI; nie pobiera feedów z sieci.
 
