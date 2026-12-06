@@ -339,12 +339,16 @@ try {
         tag: 'push-test'
       })
     });
-    await page.waitForFunction(() => AV.pwa && AV.pwa.lastPush && AV.pwa.lastPush.title === 'Push test', null, { timeout: 10000 });
+    // Chrome can cold-start the service worker after CDP acknowledges delivery.
+    // Require BOTH the client message and independently stored system notification;
+    // one combined wait avoids unrelated 10-second races without weakening proof.
     await page.waitForFunction(async () => {
       const registration = await navigator.serviceWorker.getRegistration();
+      if (!registration) return false;
       const list = await registration.getNotifications();
-      return list.some((item) => item.title === 'Push test');
-    }, null, { timeout: 10000 });
+      return AV.pwa?.lastPush?.title === 'Push test'
+        && list.some((item) => item.title === 'Push test');
+    }, null, { timeout: 30000 });
     log('push z serwera', true, 'service worker + Notification');
   } else {
     log('push z serwera', false, 'nie udało się pobrać registrationId');
