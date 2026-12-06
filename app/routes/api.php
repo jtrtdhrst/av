@@ -52,6 +52,34 @@ function av_handle_api(Config $config, Db $db, Auth $auth, ?array $user, string 
     }
 
     try {
+        // One-use bearer proof of an OAuth2-verified Discord identity.
+        // Consumers must independently verify a paid Stripe subscription.
+        if ($path === '/api/vault/claim/consume' && $method === 'POST') {
+            $auth->rateLimit('vault-claim-consume', 100, 60000);
+            $payload = Http::readJsonBody(1024);
+            $claim = (string) ($payload['claim'] ?? '');
+            if (!preg_match('/^[A-Za-z0-9_-]{40,90}$/D', $claim)) {
+                Http::json(['error' => 'invalid_claim'], 403);
+            }
+            $hash = $auth->hashToken($claim);
+            $proof = $db->withTransaction(static function (Db $tx) use ($hash): ?array {
+                $row = $tx->queryOne(
+                    'SELECT checkout_session_id, discord_user_id FROM vault_oauth_claims WHERE token_hash = ? AND expires_at > UTC_TIMESTAMP() LIMIT 1 FOR UPDATE',
+                    [$hash]
+                );
+                if ($row === null) {
+                    return null;
+                }
+                return $tx->execute('DELETE FROM vault_oauth_claims WHERE token_hash = ?', [$hash]) === 1 ? $row : null;
+            });
+            if ($proof === null) {
+                Http::json(['error' => 'invalid_claim'], 403);
+            }
+            Http::json([
+                'checkoutSessionId' => (string) $proof['checkout_session_id'],
+                'discordUserId' => (string) $proof['discord_user_id'],
+            ]);
+        }
         if ($path === '/api/health' && $method === 'GET') {
             try {
                 $health = $db->health();
