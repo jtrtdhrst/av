@@ -156,6 +156,27 @@ final class Discord
         return 'https://cdn.discordapp.com/embed/avatars/' . $index . '.png';
     }
 
+    /** Mutate ONLY the paid Alpha Vault access role using this app's existing bot. */
+    public function mutatePaidVaultRoleByBot(string $discordUserId, bool $grant): array
+    {
+        if (!preg_match('/^[0-9]{17,20}$/D', $discordUserId)) {
+            throw new \InvalidArgumentException('invalid_discord_id');
+        }
+        $botToken = (string) ($this->config->discord['botToken'] ?? '');
+        $guildId = (string) ($this->config->discord['guildId'] ?? '');
+        $roleId = (string) ($this->config->discord['vaultAccessRoleId'] ?? '');
+        if ($botToken === '' || $guildId === '' || $roleId !== '1579120001934172300') {
+            throw new \RuntimeException('native_vault_bot_configuration_missing');
+        }
+        $url = $this->config->discord['apiBase'] . '/guilds/' . rawurlencode($guildId)
+            . '/members/' . rawurlencode($discordUserId) . '/roles/' . rawurlencode($roleId);
+        return $this->requestWithRetry($grant ? 'PUT' : 'DELETE', $url, [
+            'Authorization: Bot ' . $botToken,
+            'User-Agent: AlphaVault/' . $this->config->version . ' (+https://alphavault.pl)',
+            'Content-Length: 0',
+        ]);
+    }
+
     private function requestWithRetry(string $method, string $url, array $headers = [], ?string $body = null): array
     {
         $attempts = 3;

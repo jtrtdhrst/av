@@ -15,7 +15,7 @@
     "test:quotes": "php tests/quotes.test.php",
     "test:demo-state": "php tests/demo-state.test.php",
     "test:quotes:e2e": "node tests/quotes.e2e.mjs",
-    "test:roles": "php tests/role-guard.test.php && node tests/role-recheck.e2e.mjs",
+    "test:roles": "php tests/role-guard.test.php && php tests/vault-role-jwt.test.php && node tests/role-recheck.e2e.mjs",
     "test:wearables": "node tests/wearables.e2e.mjs",
     "test:mcp": "node tests/mcp.e2e.mjs",
     "test:mcp:tools": "node tests/mcp-tools.e2e.mjs",

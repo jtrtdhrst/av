@@ -156,21 +156,6 @@ Logowanie Discord wymaga interaktywnego udziału użytkownika. Automatycznie tes
 | --- | --- | --- |
 | `invalid_redirect_uri` | URL w panelu ≠ `DISCORD_REDIRECT_URI` | ustaw identyczny URL |
 | `invalid_client` | zły Client Secret | reset secret i aktualizacja GitHub secret |
-| 403 „Nie jesteś członkiem” | konto spoza serwera | dodaj konto do serwera |
-| 403 „Brak roli Alpha” | brak wymaganej roli | nadaj rolę |
-| 403 „Weryfikacja roli nie jest skonfigurowana” | brak Guild ID / Role ID | ustaw sekrety |
-| 503 „Nie udało się sprawdzić roli” | Discord 429/5xx, konto nigdy niezweryfikowane | ponów logowanie za chwilę |
-| `roleRecheck.status=error` | bot nie widzi członka lub token jest zły | sprawdź bota, `DISCORD_BOT_TOKEN`, uprawnienia |
-| 400 „Sesja logowania wygasła” | >10 min lub zły state | odśwież stronę |
-| brak cookie | inny origin/HTTPS | `APP_URL` musi być `https://alphavault.pl` |
+| 403 „Nie jesteś członkiem” | konto spo
 
-
-## 8. Linki wydarzeń
-
-Każde wydarzenie zwracane przez `/api/events` ma pole `url` w formacie:
-
-```
-https://discord.com/events/{guild_id}/{event_id}
-```
-
-`url` powstaje wyłącznie z numerycznych identyfikatorów Snowflake. Przycisk `Dołącz` w Akademii jest linkiem `<a target="_blank" rel="noopener">` do tego adresu — nie otwiera modala ani `discord.com/app`. Gdy wydarzenia brak, karta live i link są ukryte.
+... [2074 characters truncated]
