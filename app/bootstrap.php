@@ -17,6 +17,7 @@ require_once $root . '/app/TradeRules.php';
 require_once $root . '/app/Mcp/Support/RecordDiff.php';
 require_once $root . '/app/UserService.php';
 require_once $root . '/app/Discord.php';
+require_once $root . '/app/VaultRoleJwt.php';
 require_once $root . '/app/RoleGuard.php';
 require_once $root . '/app/DiscordApiException.php';
 require_once $root . '/app/DiscordEvents.php';

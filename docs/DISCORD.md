@@ -174,3 +174,10 @@ https://discord.com/events/{guild_id}/{event_id}
 ```
 
 `url` powstaje wyłącznie z numerycznych identyfikatorów Snowflake. Przycisk `Dołącz` w Akademii jest linkiem `<a target="_blank" rel="noopener">` do tego adresu — nie otwiera modala ani `discord.com/app`. Gdy wydarzenia brak, karta live i link są ukryte.
+
+
+## Native Alpha Vault bot — paid Stripe role commands
+
+The existing AlphaVault bot is the only writer for role `Alpha Vault (dostęp)` (ID `1579120001934172300`). n8n sends short-lived, signed RS256 JWTs to `POST /api/vault/role/execute`; the Discord bot token never leaves AlphaVault hosting. The JWT credential's private key is stored encrypted in n8n; the PHP backend pins its public key. Authorization requires exact issuer/audience, a live checkout-session ID, the target Discord user, PUT/DELETE only, timestamp limits, and a one-time `jti` replay ledger. The service checks the write with an independent Discord member read-back, and rejects invalid signatures, replays, and failed bot writes.
+
+The n8n workflow is responsible for looking up payment state directly in Stripe and only emits role commands when the actual role differs from the verified subscription entitlement. Purchases completed before Discord guild membership remain `PENDING_JOIN`, are retried every five minutes, and do not grant any role prematurely. Existing community-role access remains intact.

@@ -52,6 +52,51 @@ function av_handle_api(Config $config, Db $db, Auth $auth, ?array $user, string 
     }
 
     try {
+        // A fixed-role command endpoint: signed, short-lived JWT from n8n,
+        // never the Discord bot token. Action/user are part of the signature.
+        if ($path === '/api/vault/role/execute' && $method === 'POST') {
+            $auth->rateLimit('vault-role-command', 60, 60000);
+            try {
+                $claims = VaultRoleJwt::verifyBearer((string) ($_SERVER['HTTP_AUTHORIZATION'] ?? ''));
+            } catch (\InvalidArgumentException) {
+                Http::json(['error' => 'invalid_role_authorization'], 403);
+            }
+            $id = (string) $claims['discord_id'];
+            $action = (string) $claims['action'];
+            $jtiHash = hash('sha256', (string) $claims['jti']);
+            try {
+                $db->execute('DELETE FROM vault_role_commands WHERE expires_at < UTC_TIMESTAMP()');
+                $db->execute(
+                    'INSERT INTO vault_role_commands (token_id_sha256, discord_user_id, action, expires_at) VALUES (?, ?, ?, ?)',
+                    [$jtiHash, $id, $action, gmdate('Y-m-d H:i:s', (int) $claims['exp'])]
+                );
+            } catch (\PDOException $error) {
+                if ((string) $error->getCode() === '23000') {
+                    Http::json(['error' => 'role_command_replay'], 409);
+                }
+                throw $error;
+            }
+            $nativeDiscord = new Discord($config);
+            $mutated = $nativeDiscord->mutatePaidVaultRoleByBot($id, $action === 'PUT');
+            $status = (int) ($mutated['status'] ?? 0);
+            if ($status === 404) {
+                Http::json(['error' => 'member_not_joined', 'pendingJoin' => true], 409);
+            }
+            if ($status !== 204) {
+                Http::json(['error' => 'native_role_write_failed', 'discordStatus' => $status], 502);
+            }
+            $check = $nativeDiscord->fetchMemberByBot($id);
+            $roles = $check['body']['roles'] ?? null;
+            if ((int) ($check['status'] ?? 0) !== 200 || !is_array($roles)) {
+                Http::json(['error' => 'native_role_readback_failed'], 502);
+            }
+            $present = in_array('1579120001934172300', $roles, true);
+            if ($present !== ($action === 'PUT')) {
+                Http::json(['error' => 'native_role_readback_mismatch'], 502);
+            }
+            Http::json(['ok' => true, 'verified' => true, 'action' => $action, 'discordId' => $id,
+                'rolePresent' => $present]);
+        }
         // One-use bearer proof of an OAuth2-verified Discord identity.
         // Consumers must independently verify a paid Stripe subscription.
         if ($path === '/api/vault/claim/consume' && $method === 'POST') {
