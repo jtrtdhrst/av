@@ -112,6 +112,7 @@ final class Config
             'redirectUri' => (string) $env('DISCORD_REDIRECT_URI', $appUrl . '/auth/discord/callback'),
             'guildId' => (string) $env('DISCORD_GUILD_ID', ''),
             'requiredRoleId' => (string) $env('DISCORD_REQUIRED_ROLE_ID', ''),
+            'vaultAccessRoleId' => (string) $env('DISCORD_VAULT_ACCESS_ROLE_ID', '1579120001934172300'),
             'botToken' => (string) $env('DISCORD_BOT_TOKEN', ''),
             'apiBase' => rtrim((string) $env('DISCORD_API_BASE', 'https://discord.com/api/v10'), '/'),
             'oauthBase' => rtrim((string) $env('DISCORD_OAUTH_BASE', 'https://discord.com/api'), '/'),
@@ -193,73 +194,6 @@ final class Config
             'bingx' => rtrim((string) $env('BINGX_BASE', 'https://open-api.bingx.com'), '/'),
             'weex_spot' => rtrim((string) $env('WEEX_SPOT_BASE', 'https://api-spot.weex.com'), '/'),
             'weex_futures' => rtrim((string) $env('WEEX_FUTURES_BASE', 'https://api-contract.weex.com'), '/'),
-            'metaapi' => rtrim((string) $env('METAAPI_BASE', 'https://mt-provisioning-api-v1.agiliumtrade.agiliumtrade.ai'), '/'),
-            'metaapi_client' => (string) $env('METAAPI_CLIENT_BASE', 'https://mt-client-api-v1.{region}.agiliumtrade.agiliumtrade.ai'),
-        ];
+     
 
-        $mcp = [
-            'enabled' => $parseBool($env('MCP_ENABLED'), false),
-            'writesEnabled' => $parseBool($env('MCP_WRITES_ENABLED'), false),
-            'pilotDiscordIds' => array_values(array_filter(array_map(
-                static fn (string $value): string => trim($value),
-                explode(',', (string) $env('MCP_PILOT_DISCORD_IDS', ''))
-            ), static fn (string $value): bool => $value !== '')),
-            'issuer' => rtrim((string) $env('MCP_ISSUER', $appUrl), '/'),
-            'resource' => rtrim((string) $env('MCP_RESOURCE', $appUrl . '/mcp'), '/'),
-            'privateKeyPath' => (string) $env('MCP_PRIVATE_KEY_PATH', $root . '/keys/oauth-private.pem'),
-            'publicKeyPath' => (string) $env('MCP_PUBLIC_KEY_PATH', $root . '/keys/oauth-public.pem'),
-            'encryptionKeyPath' => (string) $env('MCP_ENCRYPTION_KEY_PATH', $root . '/keys/oauth-encryption.key'),
-            'accessTokenTtl' => $parseInt($env('MCP_ACCESS_TOKEN_TTL'), 3600),
-            'refreshTokenTtl' => $parseInt($env('MCP_REFRESH_TOKEN_TTL'), 2592000),
-            'authCodeTtl' => $parseInt($env('MCP_AUTH_CODE_TTL'), 300),
-            'bodyLimit' => $parseInt($env('MCP_BODY_LIMIT'), 65536),
-            'buildSha' => preg_match('/^[a-f0-9]{40}$/i', (string) $env('MCP_BUILD_SHA', '')) === 1
-                ? strtolower((string) $env('MCP_BUILD_SHA', ''))
-                : '',
-            'allowedRedirectHosts' => array_values(array_filter(array_map(
-                static fn (string $value): string => strtolower(trim($value)),
-                explode(',', (string) $env(
-                    'MCP_ALLOWED_REDIRECT_HOSTS',
-                    'chatgpt.com,chat.openai.com,platform.openai.com,claude.ai,grok.com,x.ai,localhost,127.0.0.1'
-                ))
-            ), static fn (string $value): bool => $value !== '')),
-            'logFile' => (string) $env('MCP_LOG_FILE', $root . '/logs/mcp.log'),
-        ];
-
-        return new self(
-            root: $root,
-            appUrl: $appUrl,
-            origin: $origin,
-            isProd: $isProd,
-            secureCookies: str_starts_with($appUrl, 'https://'),
-            sessionSecret: $sessionSecret,
-            sessionCookie: (string) $env('SESSION_COOKIE', 'av_session'),
-            oauthCookie: 'av_oauth',
-            demoCookie: 'av_demo',
-            trustProxy: $parseBool($env('TRUST_PROXY'), false),
-            sessionDays: 30,
-            maxStateBytes: $parseInt($env('MAX_STATE_BYTES'), 12 * 1024 * 1024),
-            allowDemoLogin: $parseBool($env('ALLOW_DEMO_LOGIN'), !$isProd),
-            demoStateFile: $root . '/db/demo-state.json',
-            db: $db,
-            discord: $discord,
-            discordConfigured: $discordConfigured,
-            roleCheckConfigured: $roleCheckConfigured,
-            roleRecheckConfigured: $roleRecheckConfigured,
-            eventsConfigured: $eventsConfigured,
-            adminDiscordIds: $adminDiscordIds,
-            discordEventRules: $rules,
-            wearables: $wearables,
-            integrationsKey: $integrationsKey,
-            integrationsConfigured: strlen($integrationsKey) >= 32,
-            metaApiToken: $metaApiToken,
-            integrationBases: $integrationBases,
-            quotesBase: rtrim((string) $env('QUOTES_BASE', 'https://query1.finance.yahoo.com'), '/'),
-            quotesTtl: max(0, min(3600, $parseInt($env('QUOTES_TTL'), 60))),
-            quotesCacheFile: (string) $env('QUOTES_CACHE', $root . '/cache/quotes.json'),
-            academyRecapWindowMinutes: max(1, min(30, $parseInt($env('ACADEMY_RECAP_WINDOW_MINUTES'), 30))),
-            mcp: $mcp,
-            version: '4.2.0',
-        );
-    }
-}
+... [3969 characters truncated]
