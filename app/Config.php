@@ -112,6 +112,7 @@ final class Config
             'redirectUri' => (string) $env('DISCORD_REDIRECT_URI', $appUrl . '/auth/discord/callback'),
             'guildId' => (string) $env('DISCORD_GUILD_ID', ''),
             'requiredRoleId' => (string) $env('DISCORD_REQUIRED_ROLE_ID', ''),
+            'vaultAccessRoleId' => (string) $env('DISCORD_VAULT_ACCESS_ROLE_ID', '1579120001934172300'),
             'botToken' => (string) $env('DISCORD_BOT_TOKEN', ''),
             'apiBase' => rtrim((string) $env('DISCORD_API_BASE', 'https://discord.com/api/v10'), '/'),
             'oauthBase' => rtrim((string) $env('DISCORD_OAUTH_BASE', 'https://discord.com/api'), '/'),

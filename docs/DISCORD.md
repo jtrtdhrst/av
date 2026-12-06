@@ -42,6 +42,7 @@ Nie dodawaj scope'ów OAuth `email`, `guilds`, `messages` ani uprawnień do wysy
 
 - `DISCORD_GUILD_ID`: PPM na serwerze Alpha Moves → Copy Server ID.
 - `DISCORD_REQUIRED_ROLE_ID`: Ustawienia serwera → Role → PPM na roli Alpha → Copy Role ID.
+- `DISCORD_VAULT_ACCESS_ROLE_ID`: rola płatnego Alpha Vault (dostęp); logowanie akceptuje dotychczasową rolę lub tę rolę, zachowując istniejące uprawnienia.
 - Użytkownik musi być członkiem serwera i mieć tę rolę.
 
 Backend **fail closed**: brak `DISCORD_GUILD_ID` lub `DISCORD_REQUIRED_ROLE_ID` oznacza odmowę dostępu, nie wejście bez sprawdzania.

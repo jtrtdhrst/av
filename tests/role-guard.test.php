@@ -29,6 +29,9 @@ $guard = new RoleGuard($config, $db, $discord);
 $roleOk = $discord->interpretMember(['status' => 200, 'body' => ['roles' => ['test-role']]]);
 check($roleOk['ok'] === true && $roleOk['status'] === 'ok', 'rola obecna = ok');
 
+$vaultOnly = $discord->interpretMember(['status' => 200, 'body' => ['roles' => ['1579120001934172300']]]);
+check($vaultOnly['ok'] === true, 'paid Alpha Vault role grants access without legacy community role');
+
 $roleMissing = $discord->interpretMember(['status' => 200, 'body' => ['roles' => []]]);
 check($roleMissing['ok'] === false && $roleMissing['status'] === 'missing', 'brak roli = missing');
 
