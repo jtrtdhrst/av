@@ -156,6 +156,28 @@ Logowanie Discord wymaga interaktywnego udziału użytkownika. Automatycznie tes
 | --- | --- | --- |
 | `invalid_redirect_uri` | URL w panelu ≠ `DISCORD_REDIRECT_URI` | ustaw identyczny URL |
 | `invalid_client` | zły Client Secret | reset secret i aktualizacja GitHub secret |
-| 403 „Nie jesteś członkiem” | konto spo
+| 403 „Nie jesteś członkiem” | konto spoza serwera | dodaj konto do serwera |
+| 403 „Brak roli Alpha” | brak wymaganej roli | nadaj rolę |
+| 403 „Weryfikacja roli nie jest skonfigurowana” | brak Guild ID / Role ID | ustaw sekrety |
+| 503 „Nie udało się sprawdzić roli” | Discord 429/5xx, konto nigdy niezweryfikowane | ponów logowanie za chwilę |
+| `roleRecheck.status=error` | bot nie widzi członka lub token jest zły | sprawdź bota, `DISCORD_BOT_TOKEN`, uprawnienia |
+| 400 „Sesja logowania wygasła” | >10 min lub zły state | odśwież stronę |
+| brak cookie | inny origin/HTTPS | `APP_URL` musi być `https://alphavault.pl` |
 
-... [2074 characters truncated]
+
+## 8. Linki wydarzeń
+
+Każde wydarzenie zwracane przez `/api/events` ma pole `url` w formacie:
+
+```
+https://discord.com/events/{guild_id}/{event_id}
+```
+
+`url` powstaje wyłącznie z numerycznych identyfikatorów Snowflake. Przycisk `Dołącz` w Akademii jest linkiem `<a target="_blank" rel="noopener">` do tego adresu — nie otwiera modala ani `discord.com/app`. Gdy wydarzenia brak, karta live i link są ukryte.
+
+
+## Native Alpha Vault bot — paid Stripe role commands
+
+The existing AlphaVault bot is the only writer for role `Alpha Vault (dostęp)` (ID `1579120001934172300`). n8n sends short-lived, signed RS256 JWTs to `POST /api/vault/role/execute`; the Discord bot token never leaves AlphaVault hosting. The JWT credential's private key is stored encrypted in n8n; the PHP backend pins its public key. Authorization requires exact issuer/audience, a live checkout-session ID, the target Discord user, PUT/DELETE only, timestamp limits, and a one-time `jti` replay ledger. The service checks the write with an independent Discord member read-back, and rejects invalid signatures, replays, and failed bot writes.
+
+The n8n workflow is responsible for looking up payment state directly in Stripe and only emits role commands when the actual role differs from the verified subscription entitlement. Purchases completed before Discord guild membership remain `PENDING_JOIN`, are retried every five minutes, and do not grant any role prematurely. Existing community-role access remains intact.
