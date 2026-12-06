@@ -37,8 +37,12 @@ try {
         if ($action === 'set') {
             $scenario = (string) ($payload['scenario'] ?? '');
             $values = match ($scenario) {
-                'solo' => [0, 'solo', '2099-12-31', 1],
-                'expired' => [0, 'full', '2000-01-01', 1],
+                'role_only' => [0, 'solo', null, 1],
+                'academy_only' => [0, 'full', null, 0],
+                'expired_role' => [0, 'full', '2000-01-01', 1],
+                'no_role_solo' => [0, 'solo', '2099-12-31', 0],
+                'no_role_expired' => [0, 'full', '2000-01-01', 0],
+                // Kept as a fixture alias for callers that predate the split policy cases.
                 'role_unverified' => [0, 'full', '2099-12-31', 0],
                 default => throw new RuntimeException('invalid_fixture_scenario'),
             };

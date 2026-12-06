@@ -424,18 +424,54 @@ try {
         'endpoint synchronizacji wspiera wyłącznie GET'
     );
 
-    $fullUser = ['isDemo' => false, 'roleVerified' => true, 'plan' => 'full', 'accessUntil' => null];
-    academyCheck(AcademyMaterials::hasAcademyEntitlement($fullUser, 1_800_000_000), 'aktywny plan full z potwierdzoną rolą ma entitlement');
+    $academyUser = ['isDemo' => false, 'roleVerified' => false, 'plan' => 'full', 'accessUntil' => null];
+    $roleOnlyUser = ['isDemo' => false, 'roleVerified' => true, 'plan' => 'solo', 'accessUntil' => null];
     academyCheck(
-        !AcademyMaterials::hasAcademyEntitlement([...$fullUser, 'plan' => 'solo'], 1_800_000_000)
-            && !AcademyMaterials::hasAcademyEntitlement([...$fullUser, 'isDemo' => true], 1_800_000_000)
-            && !AcademyMaterials::hasAcademyEntitlement([...$fullUser, 'roleVerified' => false], 1_800_000_000),
-        'solo, demo i niezweryfikowana rola nie mają entitlementu'
+        AcademyMaterials::hasAcademyEntitlement($academyUser, 1_800_000_000),
+        'aktywny plan full ma entitlement Akademii niezależnie od roli'
+    );
+    $academyUserWithoutCamelCaseDate = $academyUser;
+    unset($academyUserWithoutCamelCaseDate['accessUntil']);
+    $academyUserWithoutSnakeCaseDate = [
+        'is_demo' => 0,
+        'plan' => 'full',
+        'role_verified' => 0,
+    ];
+    academyCheck(
+        !AcademyMaterials::hasAcademyEntitlement($academyUserWithoutCamelCaseDate, 1_800_000_000)
+            && !AcademyMaterials::hasAcademyEntitlement($academyUserWithoutSnakeCaseDate, 1_800_000_000)
+            && AcademyMaterials::hasAcademyEntitlement($academyUserWithoutSnakeCaseDate + ['access_until' => null], 1_800_000_000),
+        'brak accessUntil/access_until odmawia dostępu, a jawne access_until=null oznacza brak terminu'
     );
     academyCheck(
-        AcademyMaterials::hasAcademyEntitlement([...$fullUser, 'accessUntil' => '2027-03-01'], 1_800_000_000)
-            && !AcademyMaterials::hasAcademyEntitlement([...$fullUser, 'accessUntil' => '2020-01-01'], 1_800_000_000),
-        'accessUntil jest sprawdzany względem czasu UTC'
+        !AcademyMaterials::hasAcademyEntitlement($roleOnlyUser, 1_800_000_000)
+            && !AcademyMaterials::hasAcademyEntitlement([...$academyUser, 'plan' => 'solo'], 1_800_000_000)
+            && !AcademyMaterials::hasAcademyEntitlement([...$academyUser, 'isDemo' => true], 1_800_000_000)
+            && !AcademyMaterials::hasAcademyEntitlement([...$academyUser, 'accessUntil' => ''], 1_800_000_000),
+        'rola-only, solo, demo i puste accessUntil nie dają entitlementu Akademii'
+    );
+    academyCheck(
+        AcademyMaterials::hasAcademyEntitlement($academyUser, 1_800_000_000)
+            && AcademyMaterials::hasAcademyEntitlement([
+                'is_demo' => 0,
+                'plan' => 'full',
+                'access_until' => null,
+            ], 1_800_000_000),
+        'jawne null w accessUntil i access_until oznacza bezterminowy entitlement'
+    );
+
+    $accessUntil = [...$academyUser, 'accessUntil' => '2027-03-01'];
+    $utcEndOfAccessDay = (new \DateTimeImmutable('2027-03-01 23:59:59', new \DateTimeZone('UTC')))->getTimestamp();
+    $utcStartAfterAccess = (new \DateTimeImmutable('2027-03-02 00:00:00', new \DateTimeZone('UTC')))->getTimestamp();
+    academyCheck(
+        AcademyMaterials::hasAcademyEntitlement($accessUntil, $utcEndOfAccessDay)
+            && !AcademyMaterials::hasAcademyEntitlement($accessUntil, $utcStartAfterAccess)
+            && !AcademyMaterials::hasAcademyEntitlement([...$academyUser, 'accessUntil' => '2020-01-01'], 1_800_000_000),
+        'accessUntil pozostaje aktywny do końca dnia UTC i wygasa następnego dnia'
+    );
+    academyCheck(
+        !AcademyMaterials::hasAcademyEntitlement([...$academyUser, 'accessUntil' => '2027-02-31'], 1_800_000_000),
+        'niepoprawna data accessUntil nie przyznaje entitlementu Akademii'
     );
 
 $normalizedSource = AcademyMaterials::normalizeMessage($sourceOne, $academyChannel);

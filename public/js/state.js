@@ -16,8 +16,11 @@
   AV.api = {
     online: false,
     authenticated: false,
+    serverAuthorized: false,
+    sessionAuthenticated: false,
     ready: false,
     resolved: false,
+    accessDenied: false,
     revision: 0,
     me: null,
     discordConfigured: false,
@@ -91,6 +94,41 @@
       keys.forEach((key) => AV.safeDel(key));
     } catch {}
   };
+
+  AV.ACCESS_GATE_MESSAGE = 'Nie wykryliśmy zaakceptowanej roli dostępu na Discordzie (community lub Alpha Vault) ani aktywnego dostępu do Akademii. Sprawdź właściwe konto i uprawnienia, a potem kliknij „Sprawdź ponownie”.';
+  AV.SESSION_EXPIRED_MESSAGE = 'Sesja wygasła. Zaloguj się ponownie.';
+  AV.syncSessionExportLinks = () => {
+    const visible = AV.api.sessionAuthenticated === true;
+    document.querySelectorAll('[data-session-export]').forEach((link) => {
+      link.hidden = !visible;
+    });
+  };
+  AV.revokeAcademyAccess = (options = {}) => {
+    AV.api.academyMaterials = null;
+    AV.api.academyMaterialsLoaded = false;
+    if (AV.api.me?.subscription) AV.api.me.subscription.hasAcademyAccess = false;
+    const academy = document.getElementById('akFull');
+    const modal = document.getElementById('gModal');
+    const academyModalOpen = !!(
+      modal?.classList.contains('on')
+      && AV._modalOpener
+      && academy?.contains(AV._modalOpener)
+    );
+    if (academyModalOpen && AV.closeModal) {
+      AV.closeModal();
+      if (options.restoreFocus !== false && !document.getElementById('roleGate')?.classList.contains('on')) {
+        document.querySelector('.navg button[data-v="akad"]')?.focus();
+      }
+    }
+    if (options.render !== false && AV.renderAcademy) AV.renderAcademy();
+  };
+  AV.hasPanelEntitlement = (user = AV.api.me) => {
+    const subscription = user?.subscription || {};
+    return (!!user?.isDemo && AV.api.demoAllowed === true)
+      || subscription.roleVerified === true
+      || subscription.hasAcademyAccess === true;
+  };
+  AV.hasPanelAccess = AV.hasPanelEntitlement;
 
   const deepMerge = (base, patch) => {
     if (Array.isArray(base)) return Array.isArray(patch) ? patch : base;
@@ -335,14 +373,58 @@
       ...opts,
       headers: { ...(opts.headers || {}) }
     });
-    if (AV.api.authenticated && path.startsWith('/api/') && res.status === 401) {
-      AV.showAccessGate('Sesja wygasła. Zaloguj się ponownie — dostęp wymaga aktywnej roli Alpha.');
+    if (path.startsWith('/api/') && res.status === 401) {
+      const hadPanelAccess = AV.api.serverAuthorized === true || AV.api.authenticated === true;
+      AV.api.online = true;
+      AV.api.authenticated = false;
+      AV.api.serverAuthorized = false;
+      AV.api.sessionAuthenticated = false;
+      AV.syncSessionExportLinks();
+      if (hadPanelAccess) {
+        AV.forceSessionReset();
+        AV.showAccessGate(AV.SESSION_EXPIRED_MESSAGE);
+      }
+    }
+    if (path.startsWith('/api/') && res.status === 403) {
+      const payload = await res.clone().json().catch(() => ({}));
+      if (payload?.error === 'access_denied') {
+        AV.api.online = true;
+        AV.api.serverAuthorized = false;
+        if (typeof payload?.authenticated === 'boolean') {
+          AV.api.sessionAuthenticated = payload.authenticated;
+        }
+        AV.syncSessionExportLinks();
+        AV.api.accessDenied = true;
+        AV.showAccessGate(AV.ACCESS_GATE_MESSAGE);
+      }
     }
     return res;
   };
 
   AV.showAccessGate = (message) => {
     AV.api.authenticated = false;
+    AV.api.serverAuthorized = false;
+    AV.api.ready = false;
+    AV.api.me = null;
+    AV.api.isAdmin = false;
+    AV.currentUserId = null;
+    AV.purgeAllUserCaches();
+    AV.state = AV.buildEmpty();
+    AV.api.events = null;
+    AV.api.eventsLoaded = false;
+    AV.api.eventsSync = null;
+    AV.api.academyMaterials = null;
+    AV.api.academyMaterialsLoaded = false;
+    AV.api.macroEvents = [];
+    AV.api.macroLoaded = false;
+    AV.api.macroSync = null;
+    AV.api.wearables = null;
+    AV.api.wearablesLoaded = false;
+    AV.api.mcp = null;
+    AV.api.mcpLoaded = false;
+    AV.revokeAcademyAccess({ render: false, restoreFocus: false });
+    AV.syncSessionExportLinks();
+    if (AV.renderAll) AV.renderAll();
     const gate = document.getElementById('roleGate');
     if (!gate) return;
     if (message) AV.setText('#roleGateMsg', message);
@@ -356,22 +438,30 @@
     if (!AV.api.online || !AV.api.authenticated) return false;
     try {
       const res = await AV.apiFetch('/api/me');
-      if (res.status === 401) {
-        AV.showAccessGate('Sesja wygasła. Zaloguj się ponownie — dostęp wymaga aktywnej roli Alpha.');
-        return false;
-      }
+      if (res.status === 401 || !AV.api.authenticated) return false;
       if (!res.ok) return true;
       const me = await res.json();
+      AV.api.online = true;
+      AV.api.sessionAuthenticated = !!me.authenticated;
+      AV.api.demoAllowed = !!me.demoAllowed;
+      AV.syncSessionExportLinks();
       if (!me.authenticated) {
-        AV.showAccessGate('Sesja wygasła. Zaloguj się ponownie — dostęp wymaga aktywnej roli Alpha.');
+        AV.showAccessGate(AV.SESSION_EXPIRED_MESSAGE);
         return false;
       }
-      if (me.roleCheckConfigured && !me.user?.isDemo && me.user?.subscription?.roleVerified === false) {
-        AV.showAccessGate('Brak aktywnej roli Alpha na serwerze Alpha Moves. Rola jest sprawdzana co 5 minut.');
+      if (!AV.hasPanelAccess(me.user)) {
+        AV.showAccessGate(AV.ACCESS_GATE_MESSAGE);
         return false;
       }
+      const hadAcademyAccess = AV.api.me?.subscription?.hasAcademyAccess === true;
       AV.api.lastRoleCheckAt = Date.now();
+      AV.api.roleCheckConfigured = !!me.roleCheckConfigured;
       AV.applyServerUser(me.user);
+      AV.api.serverAuthorized = true;
+      const hasAcademyAccess = AV.api.me?.subscription?.hasAcademyAccess === true;
+      if (!hasAcademyAccess) AV.revokeAcademyAccess();
+      else if (!hadAcademyAccess && AV.renderAcademy) AV.renderAcademy();
+      if (AV.renderExpired) AV.renderExpired();
       return true;
     } catch {
       // Błąd sieci nie odbiera dostępu osobie, która ma ważną sesję.
@@ -395,18 +485,25 @@
     AV.state.subscription.plan = sub.plan || AV.state.subscription.plan || 'full';
     AV.state.subscription.until = sub.accessUntil || null;
     AV.state.subscription.expired = !!sub.expired;
-    AV.state.subscription.role = sub.roleVerified ? 'Alpha' : 'Alpha (bez weryfikacji roli)';
+    AV.state.subscription.role = sub.roleVerified === true
+      ? 'Rola dostępu Discord'
+      : sub.hasAcademyAccess === true
+        ? 'Dostęp do Akademii'
+        : 'Brak aktywnego dostępu';
     AV.api.me = user;
   };
 
   AV.forceSessionReset = (message) => {
     AV.api.authenticated = false;
+    AV.api.serverAuthorized = false;
     AV.api.ready = false;
     AV.api.me = null;
     AV.currentUserId = null;
+    AV.api.sessionAuthenticated = false;
     AV.safeDel(AV.SESSION_KEY);
     try { sessionStorage.removeItem(AV.SESSION_KEY); } catch {}
     AV.purgeAllUserCaches();
+    AV.syncSessionExportLinks();
     AV.state = AV.buildEmpty();
     if (AV.renderAll) AV.renderAll();
     const auth = document.getElementById('auth');
@@ -416,12 +513,30 @@
   };
 
   AV.bootstrap = async () => {
+    AV.api.accessDenied = false;
+    AV.api.online = false;
+    AV.api.authenticated = false;
+    AV.api.serverAuthorized = false;
+    AV.api.me = null;
+    AV.api.demoAllowed = false;
+    AV.api.sessionAuthenticated = false;
+    AV.syncSessionExportLinks();
     try {
       const meRes = await AV.apiFetch('/api/me');
+      if (meRes.status === 401) {
+        AV.api.online = true;
+        AV.api.resolved = true;
+        AV.forceSessionReset();
+        AV.showAccessGate(AV.SESSION_EXPIRED_MESSAGE);
+        AV.api.ready = true;
+        return { authenticated: false, denied: true, expired: true };
+      }
       if (!meRes.ok) throw new Error('HTTP ' + meRes.status);
       const me = await meRes.json();
       AV.api.online = true;
+      AV.api.sessionAuthenticated = !!me.authenticated;
       AV.api.authenticated = !!me.authenticated;
+      AV.syncSessionExportLinks();
       AV.api.discordConfigured = !!me.discordConfigured;
       AV.api.demoAllowed = !!me.demoAllowed;
       AV.api.roleCheckConfigured = !!me.roleCheckConfigured;
@@ -430,9 +545,9 @@
       AV.api.me = me.user || null;
       AV.api.isAdmin = !!me.isAdmin;
       AV.api.lastRoleCheckAt = Date.now();
-      if (me.authenticated && me.roleCheckConfigured && !me.user?.isDemo && me.user?.subscription?.roleVerified === false) {
-        AV.showAccessGate('Brak aktywnej roli Alpha na serwerze Alpha Moves. Rola jest sprawdzana przy logowaniu i co 5 minut.');
-        AV.api.authenticated = false;
+      if (me.authenticated && !AV.hasPanelAccess(me.user)) {
+        AV.api.resolved = true;
+        AV.showAccessGate(AV.ACCESS_GATE_MESSAGE);
         AV.api.ready = true;
         return { authenticated: false, denied: true, me };
       }
@@ -452,13 +567,14 @@
       }
       const userId = Number(me.user?.id);
       if (!Number.isFinite(userId) || userId <= 0) throw new Error('Brak identyfikatora użytkownika.');
+      AV.api.serverAuthorized = true;
       AV.purgeOtherUserCaches(userId);
       AV.currentUserId = userId;
       const stRes = await AV.apiFetch('/api/state');
       if (stRes.status === 401) {
         AV.forceSessionReset('Sesja wygasła. Zaloguj się ponownie.');
         AV.api.ready = true;
-        AV.showAccessGate('Sesja wygasła. Zaloguj się ponownie — dostęp wymaga aktywnej roli Alpha.');
+        AV.showAccessGate(AV.SESSION_EXPIRED_MESSAGE);
         return { authenticated: false, denied: true, me };
       }
       if (!stRes.ok) throw new Error('state HTTP ' + stRes.status);
@@ -488,14 +604,34 @@
       }
       return { authenticated: true, me };
     } catch (err) {
+      if (AV.api.accessDenied) {
+        AV.api.online = true;
+        AV.api.authenticated = false;
+        AV.api.serverAuthorized = false;
+        AV.api.ready = true;
+        AV.api.resolved = true;
+        return { authenticated: false, denied: true, error: err.message };
+      }
+      const serverAuthorized = AV.api.serverAuthorized === true
+        && AV.api.authenticated === true
+        && AV.hasPanelAccess(AV.api.me);
       AV.api.online = false;
-      AV.api.authenticated = false;
-      AV.api.ready = false;
+      AV.api.authenticated = serverAuthorized;
+      AV.api.serverAuthorized = serverAuthorized;
+      AV.api.sessionAuthenticated = serverAuthorized;
+      AV.syncSessionExportLinks();
+      AV.api.ready = serverAuthorized;
       AV.api.resolved = true;
-      AV.currentUserId = null;
       AV.api.lastError = err.message;
-      AV.state = AV.load();
-      return { offline: true, error: err.message };
+      if (serverAuthorized) {
+        AV.state = AV.load();
+        return { offline: true, authenticated: true, error: err.message };
+      }
+      AV.api.me = null;
+      AV.api.isAdmin = false;
+      AV.currentUserId = null;
+      AV.state = AV.buildEmpty();
+      return { offline: true, authenticated: false, error: err.message };
     }
   };
 
@@ -688,10 +824,12 @@
       }
       if (res.status === 401) {
         AV.api.authenticated = false;
+        AV.api.sessionAuthenticated = false;
+        AV.syncSessionExportLinks();
         AV.currentUserId = null;
         AV.purgeAllUserCaches();
         AV.state = AV.buildEmpty();
-        AV.showAccessGate('Sesja wygasła. Zaloguj się ponownie - dostęp wymaga aktywnej roli Alpha.');
+        AV.showAccessGate('Sesja wygasła. Zaloguj się ponownie - dostęp wymaga zaakceptowanej roli dostępu na Discordzie lub aktywnego dostępu do Akademii.');
         return false;
       }
       if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -894,8 +1032,10 @@
     AV.api.integrationsConfigured = false;
     AV.api.metaApiConfigured = false;
     AV.api.authenticated = false;
+    AV.api.sessionAuthenticated = false;
     AV.api.me = null;
     AV.api.ready = false;
+    AV.syncSessionExportLinks();
     AV.state = AV.buildEmpty();
     AV.logout();
   };
@@ -906,8 +1046,10 @@
     AV.purgeAllUserCaches();
     AV.currentUserId = null;
     AV.api.authenticated = false;
+    AV.api.sessionAuthenticated = false;
     AV.api.me = null;
     AV.api.ready = false;
+    AV.syncSessionExportLinks();
     AV.state = AV.buildEmpty();
     AV.logout();
     return res.json();
@@ -941,9 +1083,7 @@
     try { return !!sessionStorage.getItem(AV.SESSION_KEY); } catch { return false; }
   };
   AV.isLoggedIn = () => {
-    if (AV.api.online) return !!AV.api.authenticated;
-    if (AV.safeGet(AV.SESSION_KEY)) return true;
-    try { return !!sessionStorage.getItem(AV.SESSION_KEY); } catch { return false; }
+    return AV.api.serverAuthorized === true && AV.api.authenticated === true;
   };
   AV.login = (remember) => {
     const payload = JSON.stringify({ at: Date.now(), remember: !!remember });
@@ -955,6 +1095,9 @@
   AV.logout = () => {
     AV.safeDel(AV.SESSION_KEY);
     try { sessionStorage.removeItem(AV.SESSION_KEY); } catch {}
+    AV.api.sessionAuthenticated = false;
+    AV.api.serverAuthorized = false;
+    AV.syncSessionExportLinks();
     AV.purgeAllUserCaches();
     AV.currentUserId = null;
     AV.state = AV.buildEmpty();

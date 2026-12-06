@@ -27,7 +27,11 @@ $db->withTransaction(static function (\AlphaVault\Db $db) use ($userId, $json): 
     }
     $row = $db->queryOne('SELECT revision FROM user_states WHERE user_id = ? FOR UPDATE', [$userId]);
     if ($row === null) {
-        throw new RuntimeException('Nie znaleziono stanu użytkownika fixture.');
+        $db->execute(
+            'INSERT INTO user_states (user_id, state, revision, bytes) VALUES (?, ?, 1, ?)',
+            [$userId, $json, strlen($json)]
+        );
+        return;
     }
     $db->execute(
         'UPDATE user_states SET state = ?, revision = revision + 1, bytes = ? WHERE user_id = ?',

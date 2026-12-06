@@ -7,9 +7,10 @@ namespace AlphaVault;
  * Cykliczna weryfikacja roli Alpha przez bota.
  *
  * Logowanie sprawdza rolę tokenem użytkownika (OAuth). Cron co 5 minut
- * sprawdza aktywne sesje botem i usuwa sesje osób bez roli. Chwilowy błąd
- * Discorda nie odbiera dostępu osobom już zweryfikowanym (fail open), ale
- * brak roli lub brak członkostwa zawsze kończy się odebraniem dostępu.
+ * sprawdza aktywne sesje botem. Osoby bez roli zachowują dostęp, jeśli mają
+ * aktywny entitlement Akademii; dostęp odbierany jest dopiero, gdy nie mają
+ * ani roli, ani entitlementu. Chwilowy błąd Discorda nie odbiera dostępu
+ * osobom już zweryfikowanym (fail open).
  */
 final class RoleGuard
 {
@@ -21,8 +22,9 @@ final class RoleGuard
     }
 
     /**
-     * Decyzja przy logowaniu. Zwraca allow=true również wtedy, gdy Discord
-     * chwilowo nie odpowiada, ale konto było już wcześniej zweryfikowane.
+     * Decyzja przy logowaniu. Wystarcza aktywna rola Alpha albo entitlement
+     * Akademii; chwilowy błąd Discorda nie odbiera dostępu wcześniej
+     * zweryfikowanemu kontu.
      *
      * @param array<string,mixed>|null $existingUser
      * @param array<string,mixed> $role
@@ -34,14 +36,21 @@ final class RoleGuard
         if ($status === 'ok' || ($role['ok'] ?? false)) {
             return ['allow' => true, 'grace' => false, 'status' => 'ok', 'http' => 200, 'reason' => ''];
         }
+        $hasAcademyAccess = $existingUser !== null && AcademyMaterials::hasAcademyEntitlement($existingUser);
         if ($status === 'missing' || $status === 'not_member') {
+            if ($hasAcademyAccess) {
+                return ['allow' => true, 'grace' => false, 'status' => $status, 'http' => 200, 'reason' => ''];
+            }
             return [
                 'allow' => false,
                 'grace' => false,
                 'status' => $status,
                 'http' => 403,
-                'reason' => (string) ($role['reason'] ?? 'Brak wymaganej roli Alpha.'),
+                'reason' => (string) ($role['reason'] ?? 'Brak zaakceptowanej roli dostępu.'),
             ];
+        }
+        if ($hasAcademyAccess) {
+            return ['allow' => true, 'grace' => false, 'status' => $status, 'http' => 200, 'reason' => ''];
         }
         $verified = $existingUser !== null && (int) ($existingUser['role_verified'] ?? 0) === 1;
         if ($status === 'unavailable' && $verified) {
@@ -64,6 +73,14 @@ final class RoleGuard
         ];
     }
 
+    public function markMissing(int $userId): void
+    {
+        $this->db->execute(
+            "UPDATE users SET role_verified = 0, role_checked_at = UTC_TIMESTAMP(), role_check_status = 'missing', role_check_error = NULL WHERE id = ?",
+            [$userId]
+        );
+    }
+
     public function markVerified(int $userId): void
     {
         $this->db->execute(
@@ -78,6 +95,11 @@ final class RoleGuard
             "UPDATE users SET role_checked_at = UTC_TIMESTAMP(), role_check_status = 'error', role_check_error = ? WHERE id = ?",
             [substr($error, 0, 500), $userId]
         );
+    }
+
+    public function revokeMissingRole(int $userId, string $discordId, string $reason): void
+    {
+        $this->revoke($userId, $discordId, $reason);
     }
 
     /**
@@ -114,7 +136,7 @@ final class RoleGuard
 
         try {
             $rows = $this->db->query(
-                "SELECT u.id, u.discord_id, u.role_verified
+                "SELECT u.id, u.discord_id, u.role_verified, u.is_demo, u.plan, u.access_until
                    FROM users u
                   WHERE u.is_demo = 0
                     AND u.discord_id IS NOT NULL
@@ -140,8 +162,12 @@ final class RoleGuard
                 if (($role['status'] ?? '') === 'ok') {
                     $this->markVerified($userId);
                 } elseif (in_array(($role['status'] ?? ''), ['missing', 'not_member'], true)) {
-                    $this->revoke($userId, $discordId, (string) ($role['reason'] ?? 'Brak wymaganej roli.'));
-                    $revoked++;
+                    if (AcademyMaterials::hasAcademyEntitlement($row)) {
+                        $this->markMissing($userId);
+                    } else {
+                        $this->revoke($userId, $discordId, (string) ($role['reason'] ?? 'Brak zaakceptowanej roli dostępu.'));
+                        $revoked++;
+                    }
                 } else {
                     $message = (string) ($role['reason'] ?? 'Nieznany błąd weryfikacji roli.');
                     $detail = (string) ($role['detail'] ?? '');

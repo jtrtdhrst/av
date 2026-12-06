@@ -63,9 +63,9 @@ LH Cron → bin/sync-academy-materials.php → zatwierdzone kanały Discord → 
 | --- | --- | --- | --- | --- | --- |
 | P1 | UI aplikacji | przeglądarka → Apache/PHP | HTTPS | brak (strona publiczna) | [§3](#3-cykl-życia-żądania-http) |
 | P2 | Stan użytkownika | przeglądarka → `/api/state` | JSON/HTTPS | cookie sesji + Origin | wspólne reguły transakcji, CAS i semantyczny no-op; [§5](#5-stan-aplikacji) |
-| P3 | API użytkownika | przeglądarka → `/api/events`, `/api/academy/materials` | JSON/HTTPS | cookie sesji; Akademia wymaga `full` | [§6](#6-api--kontrakt-i-zachowanie) |
-| P4 | Start OAuth | przeglądarka → `/auth/discord` → Discord | 302 | cookie `av_oauth` + `state` | [§4](#4-uwierzytelnianie-sesje-i-csrf) |
-| P5 | Powrót OAuth | Discord → `/auth/discord/callback` | 302 + code | `state` w DB i cookie | [§4](#4-uwierzytelnianie-sesje-i-csrf) |
+| P3 | API użytkownika | przeglądarka → `/api/events`, `/api/academy/materials`; integracja → `/api/vault/claim/consume`, `/api/vault/role/execute` | JSON/HTTPS | cookie sesji; panel: community/Alpha lub Vault albo aktywny entitlement; materiały: entitlement Akademii; Vault: claim/JWT | [§6](#6-api--kontrakt-i-zachowanie) |
+| P4 | Start OAuth | przeglądarka → `/auth/discord` → Discord; opcjonalne `activate=cs_live_...` | 302 | cookie `av_oauth` + `state`; aktywacja zapisuje marker claimu | [§4](#4-uwierzytelnianie-sesje-i-csrf) |
+| P5 | Powrót OAuth | Discord → `/auth/discord/callback` → webhook n8n (tylko aktywacja) | 302 + code/claim | `state` w DB i cookie; claim jednorazowy, zapisany jako hash | [§4](#4-uwierzytelnianie-sesje-i-csrf), [§6.4](#64-aktywacja-i-operacje-roli-vault) |
 | P6 | Profil i rola | PHP → Discord API | HTTPS | Bearer użytkownika | [§4](#4-uwierzytelnianie-sesje-i-csrf) |
 | P7 | Dane aplikacji | PHP → MySQL | PDO | dane z `config.json` | [§10](#10-baza-danych-i-transakcje) |
 | P8 | Uruchomienie sync | LH Cron → `bin/sync-discord-events.php`, `bin/sync-academy-materials.php` | CLI | użytkownik systemowy | [§9](#9-cron-i-niezawodność) |
@@ -125,13 +125,17 @@ LH Cron → bin/sync-academy-materials.php → zatwierdzone kanały Discord → 
 9. Serwer sprawdza `state` w DB i cookie; niezgodność → 400.
 10. Wymienia `code` na token (client ID + secret).
 11. Pobiera `GET https://discord.com/api/users/@me`.
-12. Pobiera członkostwo `GET /guilds/{guild.id}/member` i sprawdza rolę `DISCORD_REQUIRED_ROLE_ID`.
-13. `RoleGuard::loginDecision()`: brak roli/członkostwa → 403. Chwilowy błąd Discord (429/5xx) → 503, ale konto już zweryfikowane (`role_verified=1`) dostaje dostęp z grace, żeby kupujący nie tracił panelu podczas awarii Discorda.
-14. Tworzy/aktualizuje użytkownika w `users` i zapisuje `role_checked_at`, `role_check_status`, `role_check_error`.
-15. Tworzy sesję: losowy token → hash w `sessions`, cookie `av_session`.
-16. `remember=1` → cookie 30 dni; `0` → sesja przeglądarki.
+12. Pobiera członkostwo `GET /guilds/{guild.id}/member` i porównuje role członka z skonfigurowanymi identyfikatorami community/Alpha (`DISCORD_REQUIRED_ROLE_ID`) oraz Vault (`DISCORD_VAULT_ACCESS_ROLE_ID`); zaakceptowana jest każda z tych ról.
+13. Docelowy model dostępu obejmuje rolę community/Alpha, rolę Vault skonfigurowaną przez `DISCORD_VAULT_ACCESS_ROLE_ID` (domyślnie `1579120001934172300`) albo aktywny entitlement Akademii. Entitlement oznacza konto nie-demo, plan `full` oraz jawne `accessUntil=null` albo aktywne do końca danego dnia UTC.
+14. Weryfikacja roli w OAuth i rechecku akceptuje community/Alpha lub Vault. Rola Vault ma domyślne ID `1579120001934172300`; writer tej roli ma dodatkowe ograniczenie do tego ID.
+15. Brak zaakceptowanej roli i entitlementu → callback logowania zwraca stronę odmowy HTTP 403. Jeśli potwierdzony wynik `missing`/`not_member` odmawia logowania istniejącemu użytkownikowi bez entitlementu, callback transakcyjnie ustawia `role_verified=0` i unieważnia jego dotychczasowe sesje przed odpowiedzią 403 — nie czeka na cron. API biznesowe przy braku obu warunków zwraca JSON `403` z `error=access_denied`. Brak roli sam w sobie nie odmawia dostępu, jeśli entitlement jest aktywny. Chwilowy błąd Discord (429/5xx) → 503 dla konta bez wcześniejszego potwierdzenia roli i bez aktywnego entitlementu; wcześniej zweryfikowane konto zachowuje grace.
+16. Tworzy/aktualizuje użytkownika w `users` i zapisuje `role_checked_at`, `role_check_status`, `role_check_error`.
+17. Tworzy sesję: losowy token → hash w `sessions`, cookie `av_session`.
+18. `remember=1` → cookie 30 dni; `0` → sesja przeglądarki.
 
-**Błąd:** brak konfiguracji OAuth → 503; brak roli/członkostwa → odmowa i brak sesji; błąd Discord → komunikat, bez ujawniania szczegółów.
+**Błąd:** brak konfiguracji OAuth → 503; brak roli i entitlementu → `403 access_denied`; błąd Discord bez alternatywnego aktywnego entitlementu → komunikat bez ujawniania szczegółów.
+
+CTA do panelu wskazuje dokładnie `https://alphavault.pl/#/pulpit`. To adres pulpitu, nie checkout. Modal i przyciski ofert są demonstracyjne i nie inicjują transakcji; konfiguracja Stripe poza tym UI nie jest tu oceniana.
 
 **Powiązanie:** FR-01, FR-02; [docs/DISCORD.md](https://github.com/miloszspyrka-code/av/blob/main/docs/DISCORD.md), [docs/API.md](API.md).
 
@@ -140,7 +144,8 @@ LH Cron → bin/sync-academy-materials.php → zatwierdzone kanały Discord → 
 - Cookie: `av_session`, HttpOnly, SameSite=Lax, Secure przy HTTPS.
 - W bazie tylko hash tokena.
 - `Auth::readSession()` dołącza użytkownika i sprawdza wygaśnięcie.
-- `requireAuth()` zwraca 401 dla `/api/state`, `/api/events`, `/api/account`, `/api/me/export`.
+- `Auth::requireSession()` wymaga wyłącznie aktywnej sesji; używają go `GET /api/me/export`, `DELETE /api/account` i `DELETE /api/state`, bez dodatkowej bramki panelowej. Dostępność tych operacji kończy się wraz z sesją.
+- `Auth::requireAuth()` wymaga sesji oraz zaakceptowanej roli community/Alpha lub Vault albo aktywnego entitlementu Akademii; bez żadnego z tych grantów zwraca `403 access_denied` dla API biznesowego. Brak sesji nadal zwraca 401. Weryfikacja roli porównuje członkostwo z skonfigurowanymi identyfikatorami ról Discord.
 - Wylogowanie usuwa sesję z DB i czyści cookie.
 
 ### 4.2a. Cykliczna weryfikacja roli (co 5 min)
@@ -148,15 +153,15 @@ LH Cron → bin/sync-academy-materials.php → zatwierdzone kanały Discord → 
 - `cron/sync-discord-events.sh` uruchamia po synchronizacji `bin/check-discord-roles.php` (LH Cron co 5 min).
 - `RoleGuard::reapDue()` bierze aktywne sesje, których `role_checked_at` jest starsze niż próg (domyślnie 300 s, minimum 300 s) i sprawdza członka bota: `GET /guilds/{guild.id}/members/{user.id}`.
 - Rola obecna → `role_verified=1`, `role_check_status=ok`.
-- Brak roli lub brak członkostwa → `role_verified=0`, `role_check_status=missing`, usunięcie wszystkich sesji użytkownika i wpis `access.role_revoked` w `audit_log`.
-- Błąd Discorda (429 po 3 próbach, 5xx, timeout) → `role_check_status=error`, dostęp pozostaje (fail open), żeby awaria Discorda nie odcięła kupujących.
+- Brak roli lub brak członkostwa → `role_verified=0`, `role_check_status=missing`. Jeśli entitlement Akademii jest aktywny, recheck zachowuje sesję; bez entitlementu usuwa wszystkie sesje i zapisuje `access.role_revoked`. API eksportu/usuwania wymaga wyłącznie aktywnej sesji, więc po jej unieważnieniu również jest niedostępne.
+- Błąd Discorda (429 po 3 próbach, 5xx, timeout) → `role_check_status=error`; nie zmienia wcześniejszego potwierdzenia roli, a aktywny entitlement pozostaje niezależną ścieżką dostępu.
 - Blokada `role_check_state.lock_token` chroni przed nakładaniem się cronów; stan i liczniki są widoczne w `/api/health.roleRecheck`.
-- Frontend co 5 min wywołuje `GET /api/me`; 401 lub `roleVerified=false` pokazuje pełnoekranową bramkę `#roleGate` bez możliwości wejścia do panelu.
+- Frontend co 5 min wywołuje `GET /api/me`; `roleVerified=false` samo w sobie nie blokuje panelu. Bramka `#roleGate` pojawia się dopiero, gdy brakuje także aktywnego entitlementu (401 oznacza brak sesji).
 
 ### 4.3. CSRF
 
-- Każde mutujące żądanie (`PUT`, `POST`, `DELETE`) sprawdza `Origin` (`requireSameOrigin`).
-- Niezgodny lub brakujący `Origin` → 403.
+- Każde mutujące żądanie (`PUT`, `POST`, `DELETE`) sprawdza podany `Origin` (`requireSameOrigin`).
+- Brak nagłówka `Origin` jest akceptowany; podany, niezgodny `Origin` → `403 bad_origin`.
 - Cookie `SameSite=Lax` jest drugą linią obrony.
 
 ### 4.4. Rate limiting
@@ -208,14 +213,14 @@ Pełny kontrakt: [docs/API.md](API.md). Specyfikacja: [docs/openapi.yaml](openap
 | Metoda | Ścieżka | Auth | Rola |
 | --- | --- | --- | --- |
 | GET | `/api/health` | nie | health, DB, konfiguracja |
-| GET | `/api/me` | nie | tożsamość, flagi konfiguracji, `isAdmin` |
-| GET | `/api/state` | tak | stan + rewizja |
-| PUT | `/api/state` | tak | zapis optymistyczny |
-| DELETE | `/api/state` | tak | reset stanu |
-| DELETE | `/api/account` | tak | usunięcie konta |
-| GET | `/api/me/export` | tak | eksport JSON |
+| GET | `/api/me` | nie | anonim lub profil z dostępem: 200; aktywna sesja bez dostępu: 403 `access_denied` |
+| GET | `/api/state` | sesja + dostęp panelowy | stan + rewizja |
+| PUT | `/api/state` | sesja + dostęp panelowy | zapis optymistyczny |
+| DELETE | `/api/state` | sama sesja | reset stanu |
+| DELETE | `/api/account` | sama sesja | usunięcie konta |
+| GET | `/api/me/export` | sama sesja | eksport JSON |
 | GET | `/api/quotes` | nie | notowania rynkowe z cache i fallbackiem |
-| GET | `/api/academy/materials` | tak + aktywny `full` | filtrowane, stronicowane materiały z zatwierdzonych kanałów |
+| GET | `/api/academy/materials` | sesja + aktywny entitlement Akademii | filtrowane, stronicowane materiały z zatwierdzonych kanałów; żadna rola dostępu Discord nie jest wymagana, ale entitlement Akademii pozostaje obowiązkowy |
 | GET | `/api/events` | tak | wydarzenia, live, konsultacje, sync |
 | GET | `/api/macro-events` | tak | publikacje makro + sync |
 | GET | `/api/admin/events` | admin | wszystkie wydarzenia + sync |
@@ -233,8 +238,11 @@ Pełny kontrakt: [docs/API.md](API.md). Specyfikacja: [docs/openapi.yaml](openap
 - API jest tego samego originu co UI; brak CORS.
 - Odpowiedzi są JSON z `Content-Type: application/json; charset=utf-8`.
 - Błędy mają `{ error, message }`.
+- API biznesowe wymaga sesji oraz zaakceptowanej roli community/Alpha lub Vault albo aktywnego entitlementu Akademii. Brak wszystkich tych grantów daje `403 access_denied`; brak sesji daje `401`. Entitlement Akademii działa niezależnie od roli.
+- `GET /api/me/export`, `DELETE /api/account` i `DELETE /api/state` wymagają wyłącznie aktywnej sesji, także wtedy, gdy dostęp do panelu biznesowego jest odrzucony.
+- Mutacje akceptują brak `Origin`; jeśli nagłówek jest podany i niezgodny, zwracają `403 bad_origin`.
 - `/api/events` nie zwraca `raw_payload`.
-- `/api/academy/materials` wymaga sesji i aktualnego entitlementu `full`; synchronizację uruchamia wyłącznie cron, a endpoint zwraca kanoniczny link wiadomości źródłowej bez URL-i CDN i surowych payloadów.
+- `/api/academy/materials` wymaga sesji oraz entitlementu niezależnie od roli: konto nie-demo, plan `full`, `accessUntil=null` albo aktywne do końca dnia UTC. Gdy ogólny dostęp do panelu jest poprawny, ale brak entitlementu Akademii, endpoint zwraca `403 forbidden`. Synchronizację uruchamia wyłącznie cron, a endpoint zwraca kanoniczny link wiadomości źródłowej bez URL-i CDN i surowych payloadów.
 - `isAdmin` wynika wyłącznie z `ADMIN_DISCORD_IDS`.
 - `/api/wearables` nigdy nie zwraca tokenów dostawców ani `raw_payload`.
 
@@ -288,11 +296,20 @@ Szczegóły: [docs/MCP.md](https://github.com/miloszspyrka-code/av/blob/main/doc
 
 ### 6.3. Materiały Akademii
 
-`GET /api/academy/materials` odczytuje z indeksu MySQL i wymaga aktualnej sesji z `roleVerified=true`, planem `full`, bez trybu demo oraz niewygasłym `accessUntil`. Obsługuje kategorię z allowlisty, wyszukiwanie po tytule/opisie, limit 1–50 i podpisany keyset cursor. Pozostałe metody zwracają `405`; żądanie API nie uruchamia synchronizacji.
+`GET /api/academy/materials` odczytuje z indeksu MySQL i wymaga aktualnej sesji oraz aktywnego entitlementu Akademii: konto nie-demo, plan `full`, jawne `accessUntil=null` albo data aktywna do końca dnia UTC. Brak klucza `accessUntil`/`access_until` odmawia dostępu. Warunek jest niezależny od roli. Jeśli użytkownik ma dostęp do panelu przez rolę, ale nie ma entitlementu Akademii, endpoint zwraca `403 forbidden`; ogólna odmowa panelu (brak zaakceptowanej roli i entitlementu) to `403 access_denied`. Obsługuje kategorię z allowlisty, wyszukiwanie po tytule/opisie, limit 1–50 i podpisany keyset cursor. Pozostałe metody zwracają `405`; żądanie API nie uruchamia synchronizacji.
 
 Cron wykonuje tylko GET-y Discorda: bezpośrednie `/channels/{id}` dla stałej listy 13 źródeł, a historię `/channels/{id}/messages` dopiero po weryfikacji ID/guild/kategorii. Pierwszych 11 źródeł wymaga zatwierdzonego `parent_id`; dwa dodatkowe źródła nie są zależne od kategorii. Wiadomości normalizowane są do bezpiecznych pól (treść/tytuł, autor, UTC i oryginalne ISO, typ); surowy payload, załączniki i URL-e CDN nie są zapisywane ani zwracane.
 
 Pełny backfill i cotygodniowy audyt używają trwałych snowflake checkpointów. Postęp strony i zapis wiadomości są transakcyjne; API zachowuje ostatni dobry zestaw po błędzie, a brak wiadomości oznacza soft delete dopiero po kompletnym, treściowo zweryfikowanym audycie. Dostęp do historii i potwierdzenie treści są raportowane osobno. HTTP 200 z pustą historią lub wyłącznie pustymi polami nie daje `ready=true`; kanały bez potwierdzenia są ukryte.
+
+### 6.4. Aktywacja i operacje roli Vault
+
+`GET /auth/discord?activate=cs_live_...` wiąże powrót z Discord OAuth z jednorazowym claimem dla zewnętrznego przepływu. Callback zapisuje wyłącznie hash krótkotrwałego claimu wraz z identyfikatorem checkoutu i Discorda; ten wariant nie tworzy sesji panelu ani nie nadaje roli. Poniższe trasy są implementowane przez PHP i opisane w [OpenAPI](openapi.yaml):
+
+- `POST /api/vault/claim/consume`: JSON `{ "claim": "..." }` z jednorazowym, nieprzezroczystym claimem; `200` zwraca `checkoutSessionId` i `discordUserId`, a nieprawidłowy, wygasły lub użyty claim daje `403 invalid_claim`.
+- `POST /api/vault/role/execute`: `Authorization: Bearer <JWT>` z krótkim TTL i RS256; serwer sprawdza uprawnienie do operacji oraz jednorazowość identyfikatora tokenu. Statusy obejmują `200`, `403 invalid_role_authorization`, `409 role_command_replay`/`member_not_joined` i `502` przy błędzie zapisu albo weryfikacji Discorda.
+
+Zewnętrzna integracja musi samodzielnie sprawdzić status Stripe przed wywołaniem nadania roli. Gotowość workflow n8n ani konfiguracja Stripe nie są potwierdzone w repozytorium lub CI. Writer roli używa tokenu bota i wymaga `Manage Roles`, co koliduje z niezmiennikiem `View Channels`-only; uprawnień bota nie zmieniono. Deklaracja tych endpointów opisuje znany kontrakt, a nie wynik produkcyjnego testu.
 
 ## 7. Discord Scheduled Events — pełny przepływ
 
@@ -663,15 +680,15 @@ Zasady:
 ### 11.2. Bootstrap
 
 1. `AV.bootstrap()` → `GET /api/me`.
-2. Brak sesji → ekran logowania.
-3. Sesja, ale `roleVerified=false` lub 401 → pełnoekranowa bramka `#roleGate` (bez wejścia do panelu).
+2. 401 lub brak sesji → ekran logowania.
+3. Po sesji bramka dostępu sprawdza sumę logiczną: `roleVerified=true` **lub** aktywny entitlement Akademii; `roleVerified=false` samo nie zamyka panelu.
 4. Sesja → `GET /api/state`; brak stanu → `buildEmpty()` lub `buildDemo()` dla demo.
 5. `AV.applyServerUser()`.
 6. `AV.loadEvents()` → `GET /api/events`.
 7. `AV.loadMacroEvents()` → `GET /api/macro-events` (błąd nie czyści ostatniego dobrego zestawu).
 8. `AV.loadWearables()` → `GET /api/wearables` (błąd nie blokuje panelu).
 9. `AV.renderAll()` → `renderAcademy()`, `renderBody()`.
-10. Co 5 min `AV.checkAccess()` → `GET /api/me`; 401/brak roli zamyka panel bramką.
+10. Co 5 min `AV.checkAccess()` → `GET /api/me`; 401 oznacza brak sesji, a brak obu uprawnień zamyka panel. CTA do pulpitu używa `https://alphavault.pl/#/pulpit`; nie jest to ścieżka checkoutu.
 
 ### 11.3. Render Akademii
 
@@ -916,7 +933,7 @@ narzędzi (79/46). `revision` jest deklaracją commita, nie atestacją kryptogra
 | --- | --- | --- | --- |
 | Discord DB/sync | `tests/discord-events.test.php` | DST, UPSERT, soft delete, klasyfikacja, Stage/EXTERNAL | 24/24 PASS |
 | Makro DB/sync | `tests/macro-events.test.php` | normalizacja FF/TradingView, zachowane okno ForexFactory niedziela–niedziela i jego priorytet przy nakładaniu, UTC, UPSERT, pusty/odfiltrowany feed, soft delete, cold-start z poprzednim pełnym tygodniem i tygodniami TradingView +1–+3, API −14/+35 dni, `sync()` partial/error i zachowanie ostatnich dobrych danych | wynik w CI |
-| Rola / cron | `tests/role-guard.test.php` + `tests/role-recheck.e2e.mjs` | decyzje login, fail-open, 404, 429, lock, revoke sesji | 18/18 PASS |
+| Rola / cron | `tests/role-guard.test.php` + `tests/role-recheck.e2e.mjs` | decyzje logowania i niezależny entitlement; brak klucza accessUntil/access_until vs jawne null; demo omija bramkę wyłącznie przy allowDemoLogin=true; izolowany probe konfiguracji community + domyślnej/nadpisanej roli Vault; revoke, fail-open, 404, 429, lock i sesje | CI po zmianie; mocki nie wykonują interaktywnego logowania OAuth do Discorda |
 | Prop challenge | `tests/prop.unit.mjs` | szablony, limity, static/trailing, daty, statystyki | 27/27 PASS |
 | Prop parity | `tests/prop-parity.mjs` + `tests/prop-parity.php` | PHP ↔ JS: te same fixtures i metryki | PASS |
 | MCP migracja upgrade | `tests/mcp-migration-upgrade.test.php` | odtworzenie schematu sprzed 20261116, dodanie kolumn/fingerprintów, kolacje case-sensitive i ponowienie migracji | CI po zmianie |
@@ -932,10 +949,10 @@ narzędzi (79/46). `revision` jest deklaracją commita, nie atestacją kryptogra
 | MCP panel | `tests/mcp-ui.e2e.mjs` | diff, kod do rozmowy, approve, reject, reload, trwałość | PASS |
 | Routing | `tests/router.unit.mjs` | slugi widoków, aliasy starych adresów, `viewFromHash`, `showView` | 18/18 PASS |
 | Notowania | `tests/quotes.test.php` | cache, TTL, fallback, cząstkowe pobranie, uszkodzony cache | 14/14 PASS |
-| Materiały Akademii | `tests/academy-materials.test.php` + `tests/api.e2e.mjs` | allowlista, kolejność weryfikacji, GET-only, backfill/checkpoint, status treści, keyset pagination, idempotencja, edycja, soft delete, błędy częściowe, entitlement demo/anon | CI po zmianie |
+| Materiały Akademii | `tests/academy-materials.test.php` + `tests/api.e2e.mjs` | allowlista, kolejność weryfikacji, GET-only, backfill/checkpoint, status treści, keyset pagination, idempotencja, edycja, soft delete, błędy częściowe, entitlement nie-demo `full` niezależny od roli, brak klucza accessUntil/access_until = odmowa, jawne null = bezterminowość, aktywna data i błędne wartości | CI po zmianie |
 | Daty demo | `tests/demo-state.test.php` | przesunięcie fixture na dziś, idempotencja, plany jako punkt zaczepienia, błędne dane | 15/15 PASS |
-| API | `tests/api.e2e.mjs` | health, sesja, CSRF, walidacja SL/źródła/daty/closedAt, blokada wstrzyknięcia wpisu przez kosz, no-op revision/updatedAt, zamknięcie legacy bez SL, stan, events, macro, admin, eksport, prop i cleanup fixture | CI po zmianie |
-| UI | `tests/ui.e2e.mjs` | 15 widoków, live na pełną szerokość, skrót i modal konsultacji z wydarzeniem/przypomnieniami/rezerwacją lokalną i focus trapem, przejście do Dziennika, prop, makro do +3 ze stanami partial/error/stale, wiele planów, poziomy, statusy realizacji, kosz/przywracanie planów dziennych i globalnych z konfliktem ID, zachowanie niezapisanego tekstu także po utracie fokusu i renderze w tle, reload/autosave oraz wyłączenie globalnych z podsumowań, ręczne saldo i kapitał obliczony, tworzenie/usuwanie konta i wpłaty przez UI z odrzuceniem duplikatu nazwy, linked/manual saldo kalkulatora i niezależny sizing oracle, częściowe TP 50%, własny procent z zapisem `partials` i powrót do 100% po wyczyszczeniu pola, auto SL/TP bez notowań od wpisanej ceny, miesiąc Akademii z 4 wydarzeniami dnia, Daily Risk pusty bez dodatniego salda, statystyki na granicach 7/30/90/All oraz kalendarz PnL, mobile smoke 390×844: widoczność Daily Risk, kalkulatora i statystyk, wymagany SL, brak nieprzechwyconych wyjątków JS, API round-trip/cleanup fixture, MCP status/fallback i odznaki; audyt a11y: inert logowania, prawdziwe przyciski CTA, przełączniki/chipy/ocena/checklista z klawiaturą i ARIA, wiersz dziennika Enterem, Escape tylko wierzchniego modala, toast live region, brak fikcyjnych nagrań, błąd MCP bez pustego stanu, etykiety i waluta kalkulatora | CI po zmianie |
+| API | `tests/api.e2e.mjs` | health, `/api/me` anonim/użytkownik z dostępem/użytkownik z sesją bez dostępu, `demoAllowed`, sesja, CSRF, walidacje stanu, panel access i materiały; `DELETE /api/state` wymaga sesji, akceptuje brak Origin, odrzuca zły Origin jako `403 bad_origin`, eksport i cleanup fixture; Oura, MCP, prop. Zewnętrzny claim/role nie ma testu aplikacyjnego; `DELETE /api/account` bez E2E | CI po zmianie |
+| UI | `tests/ui.e2e.mjs` | fail-closed bootstrap dla 401/offline bez wcześniejszej autoryzacji serwera; demo omija bramkę tylko przy `demoAllowed=true`; etykiety `Podgląd … · demo`, modal/przyciski nie inicjują transakcji (bez wniosków o stanie Stripe/n8n), live na pełną szerokość, konsultacje z focus trapem, widoki/trading/statystyki/Akademia, utrata entitlementu z pełnym odtworzeniem globals; mobile smoke 390×844; `#roleGate` z modalnym focus trapem, dostępną nazwą i dokładnym CTA `https://alphavault.pl/#/pulpit`; brak nieprzechwyconych wyjątków JS | CI po zmianie |
 | UI empty | `tests/ui-empty.e2e.mjs` | 15 scenariuszy: sukces z `[]`, brak karty konsultacji, skrót nadal dostępny, wygasła rezerwacja lokalna ukryta, brak fikcyjnych szczegółów | CI po zmianie |
 | PIT-38 | `tests/tax.e2e.mjs` | rok podatkowy, nadwyżka, neutrale/forex, CSV i PDF, wpłaty z kursem NBP, pomijanie zdarzeń bez daty/kursu/ujemnych, tekstowy carry, saldo konta, ostrzeżenie w UI | CI po zmianie |
 | PWA mobile | `tests/pwa.e2e.mjs` | manifest, SW, instalacja, powiadomienie, deep link, 10 s, push, offline, brak przepełnienia 15 widoków przy 390 i 1024 px | PASS |

@@ -996,9 +996,10 @@
     const s = AV.state;
     s.subscription.plan = solo ? 'solo' : 'full';
     AV.saveNow();
-    AV.show('#akUp', solo);
-    AV.show('#akFull', !solo);
-    $$('.strip').forEach((e) => e.style.display = solo ? 'none' : 'flex');
+    const hasAcademyAccess = AV.api.me?.subscription?.hasAcademyAccess === true;
+    AV.show('#akUp', !hasAcademyAccess);
+    AV.show('#akFull', hasAcademyAccess);
+    $$('.strip').forEach((e) => e.style.display = hasAcademyAccess ? 'flex' : 'none');
     if (AV.renderNavBadges) AV.renderNavBadges();
     AV.renderUser();
     if (!silent) AV.toast(solo ? 'Podgląd: plan Alpha Vault bez Akademii' : 'Plan Akademia Alpha + Vault');

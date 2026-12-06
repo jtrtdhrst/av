@@ -6,7 +6,7 @@ Aplikacja używa **Authorization Code Grant** i dwóch scope'ów:
 identify guilds.members.read
 ```
 
-**Logowanie** sprawdza rolę tokenem zalogowanego użytkownika (scope `guilds.members.read`). **Cykliczna weryfikacja co 5 minut** używa bota (`DISCORD_BOT_TOKEN`) i endpointu pojedynczego członka — bez połączenia Gateway. Materiały Akademii czyta osobna integracja REST ograniczona do stałej allowlisty i wymaga `Message Content` dla pól treści.
+**Logowanie** sprawdza rolę tokenem zalogowanego użytkownika (scope `guilds.members.read`), ale rola Alpha jest tylko jedną ze ścieżek dostępu do panelu: alternatywą jest aktywny entitlement Akademii. **Cykliczna weryfikacja co 5 minut** używa bota (`DISCORD_BOT_TOKEN`) i endpointu pojedynczego członka — bez połączenia Gateway. Materiały Akademii czyta osobna integracja REST ograniczona do stałej allowlisty i wymaga `Message Content` dla pól treści.
 
 ```text
 GET https://discord.com/api/v10/users/@me/guilds/{DISCORD_GUILD_ID}/member
@@ -41,11 +41,24 @@ Nie dodawaj scope'ów OAuth `email`, `guilds`, `messages` ani uprawnień do wysy
 ## 2. Serwer i rola
 
 - `DISCORD_GUILD_ID`: PPM na serwerze Alpha Moves → Copy Server ID.
-- `DISCORD_REQUIRED_ROLE_ID`: Ustawienia serwera → Role → PPM na roli Alpha → Copy Role ID.
-- `DISCORD_VAULT_ACCESS_ROLE_ID`: rola płatnego Alpha Vault (dostęp); logowanie akceptuje dotychczasową rolę lub tę rolę, zachowując istniejące uprawnienia.
-- Użytkownik musi być członkiem serwera i mieć tę rolę.
+- `DISCORD_REQUIRED_ROLE_ID`: ID roli community/Alpha używanej przez logowanie aplikacji.
+- `DISCORD_VAULT_ACCESS_ROLE_ID`: ID zaakceptowanej roli Vault; domyślnie `1579120001934172300`. Writer roli obsługuje tylko to stałe ID, więc samo nadpisanie konfiguracji nie zmienia roli, którą może modyfikować.
+- Model dostępu produktu obejmuje zaakceptowaną rolę community/Alpha lub Vault albo aktywny entitlement Akademii: konto nie-demo, plan `full`, `accessUntil=null` albo aktywne do końca dnia UTC. Entitlement jest niezależny od roli.
 
-Backend **fail closed**: brak `DISCORD_GUILD_ID` lub `DISCORD_REQUIRED_ROLE_ID` oznacza odmowę dostępu, nie wejście bez sprawdzania.
+Backend **fail closed** dla ścieżki roli: logowanie i recheck porównują role członka z skonfigurowanymi identyfikatorami community/Alpha i Vault; brak konfiguracji nie potwierdza roli. Aktywny entitlement Akademii pozostaje niezależną ścieżką dostępu do panelu.
+
+### 2a. Aktywacja i operacje roli Vault
+
+`GET /auth/discord?activate=cs_live_...` rozpoczyna OAuth z identyfikatorem sesji Stripe, który musi pasować do wzorca `cs_live_[A-Za-z0-9]{12,180}`. Callback tworzy jednorazowy claim powiązany z Discord ID i checkout session; przechowuje hash claimu i przekazuje claim do zewnętrznego webhooka. Ta ścieżka nie tworzy sesji panelu ani sama nie nadaje roli.
+
+Poniższe trasy są implementowane przez router PHP AlphaVault i opisane w [OpenAPI](openapi.yaml):
+
+| Endpoint | Uwierzytelnienie i działanie | Odpowiedzi |
+| --- | --- | --- |
+| `POST /api/vault/claim/consume` | JSON `{ "claim": "..." }`; jednorazowy opaque claim (40–90 znaków) | `200` z `checkoutSessionId` i `discordUserId`; `403 invalid_claim` dla claimu nieprawidłowego, wygasłego lub użytego |
+| `POST /api/vault/role/execute` | `Authorization: Bearer <JWT>`; RS256, krótki TTL, uprawnienie ograniczone do stałej roli Vault | `200`; `403 invalid_role_authorization`; `409 role_command_replay` lub `member_not_joined`; `502` przy błędzie mutacji albo weryfikacji |
+
+Zewnętrzna automatyzacja musi niezależnie zweryfikować status Stripe. Dostępność i konfiguracja n8n/Stripe ani gotowość workflow nie zostały potwierdzone. Writer używa tokenu bota i wymaga `Manage Roles`, co koliduje z ograniczeniem `View Channels`-only; nie zmieniaj uprawnień bota w ramach tej dokumentacji.
 
 ## 3. Bot do wydarzeń i weryfikacji roli
 
@@ -56,7 +69,7 @@ Bot jest potrzebny do:
 
 1. Discord Developer Portal → Bot → Add Bot.
 2. Skopiuj token → `DISCORD_BOT_TOKEN` (GitHub secret / ukryty `.app`).
-3. Dla istniejącej synchronizacji wydarzeń/rechecku roli nie przyznawaj Manage Events ani Administratora.
+3. Dla synchronizacji wydarzeń/rechecku nie przyznawaj Manage Events ani Administratora. Osobny Vault role writer wymaga `Manage Roles`; to nierozwiązany konflikt z przyjętą polityką `View Channels`-only.
 4. Nie otwieraj połączenia Gateway. Jedynym zatwierdzonym wyjątkiem od braku uprzywilejowanych intencji jest `Message Content` potrzebne REST do zwracania treści wiadomości Akademii; włącz tylko ten przełącznik, jeśli wymaga go aplikacja.
 5. Dodaj bota na serwer Alpha Moves.
 
@@ -97,15 +110,15 @@ Grupowanie wiadomości jest deterministyczne i nie używa AI. Jawna referencja D
 
 ### 3b. Cykliczna weryfikacja roli (co 5 min)
 
-`bin/check-discord-roles.php` bierze aktywne sesje, których `users.role_checked_at` jest starsze niż `DISCORD_ROLE_RECHECK_SECONDS` (minimum 300 s), i sprawdza rolę botem.
+`bin/check-discord-roles.php` bierze aktywne sesje, których `users.role_checked_at` jest starsze niż `DISCORD_ROLE_RECHECK_SECONDS` (minimum 300 s), i botem porównuje role członka z skonfigurowanymi ID community/Alpha lub Vault.
 
 | Wynik Discord | Akcja |
 | --- | --- |
 | rola obecna | `role_verified=1`, `role_check_status=ok`, sesja zostaje |
-| brak roli / 404 | `role_verified=0`, `role_check_status=missing`, usunięcie wszystkich sesji, `access.role_revoked` |
-| 429 po 3 próbach / 5xx / timeout | `role_check_status=error`, dostęp zostaje (fail open) |
+| brak roli / 404 | Z aktywnym entitlementem: `role_verified=0`, `role_check_status=missing`, sesja zostaje. Bez entitlementu: wszystkie sesje są usuwane, `access.role_revoked` |
+| 429 po 3 próbach / 5xx / timeout | `role_check_status=error`, sesja i wcześniejszy stan weryfikacji roli zostają |
 
-`role_check_state` trzyma blokadę cronu i liczniki. Stan widać w `/api/health.roleRecheck`. Frontend co 5 minut sprawdza `/api/me`; 401 lub `roleVerified=false` pokazuje pełnoekranową bramkę z informacją o wymaganej roli i przyciskiem „Sprawdź ponownie”.
+`role_check_state` trzyma blokadę cronu i liczniki. Stan widać w `/api/health.roleRecheck`. Frontend co 5 minut sprawdza `/api/me`; `roleVerified=false` samo nie blokuje panelu. Bramka pojawia się dopiero, gdy brak także aktywnego entitlementu Akademii. Chronione API biznesowe przy braku obu warunków zwraca `403 access_denied`.
 
 ## 4. Sekrety
 
@@ -117,38 +130,42 @@ DISCORD_CLIENT_SECRET
 DISCORD_REDIRECT_URI=https://alphavault.pl/auth/discord/callback
 DISCORD_GUILD_ID
 DISCORD_REQUIRED_ROLE_ID
+DISCORD_VAULT_ACCESS_ROLE_ID (opcjonalne ustawienie konfiguracyjne; domyślnie 1579120001934172300)
 DISCORD_BOT_TOKEN
 ADMIN_DISCORD_IDS
 ```
 
 Wartości nie są zapisywane w repo ani wysyłane do przeglądarki. `config.json` jest generowany na serwerze w ukrytym `.app`, zablokowanym przez `.htaccess`.
 
+`DISCORD_VAULT_ACCESS_ROLE_ID` jest opcjonalnym ustawieniem konfiguracyjnym, a nie sekretem. Domyślne i obsługiwane przez role writer ID to `1579120001934172300`; zmiana samej wartości nie zmienia stałego ograniczenia writer'a.
+
 ## 5. Przepływ
 
-1. `GET /auth/discord?remember=1` tworzy `state` w `oauth_states` i cookie `av_oauth`.
+1. `GET /auth/discord?remember=1` tworzy `state` w `oauth_states` i cookie `av_oauth`; opcjonalne `activate=cs_live_[A-Za-z0-9]{12,180}` rozpoczyna przepływ jednorazowego claimu Vault.
 2. Redirect do `https://discord.com/api/oauth2/authorize` ze scope'ami `identify guilds.members.read`.
 3. `GET /auth/discord/callback` weryfikuje `state` (DB + cookie).
 4. Wymiana `code` na token.
 5. `GET /users/@me` → profil.
 6. `GET /users/@me/guilds/{guild}/member` → role.
-7. Brak członkostwa/roli → HTTP 403, bez sesji. Chwilowy błąd Discord → 503; konto już zweryfikowane dostaje dostęp z grace.
-8. Sukces → `users` upsert, sesja w MySQL, cookie `av_session`, redirect `/#/pulpit`.
-9. Cron co 5 min sprawdza aktywne sesje botem. Odebranie roli usuwa sesje; nadanie roli przywraca dostęp po ponownym logowaniu lub odświeżeniu.
+7. Serwer ocenia dostęp do panelu: zweryfikowana rola community/Alpha lub Vault **albo** aktywny entitlement Akademii (konto nie-demo, plan `full`, `accessUntil=null` albo aktywne do końca dnia UTC). Brak wszystkich warunków → callback logowania pokazuje stronę odmowy HTTP 403. Gdy potwierdzone `missing`/`not_member` odmawia logowania istniejącemu użytkownikowi bez entitlementu, jego dotychczasowe sesje są unieważniane transakcyjnie przed odpowiedzią; nie trzeba czekać na cron.
+8. Brak zaakceptowanej roli nie blokuje konta z entitlementem. Chwilowy błąd Discord → 503 dla konta bez wcześniejszego potwierdzenia roli i bez aktywnego entitlementu; wcześniej zweryfikowana rola zachowuje grace, a entitlement działa niezależnie od lookupu.
+9. Sukces → `users` upsert, sesja w MySQL, cookie `av_session`, redirect `/#/pulpit`.
+10. Cron co 5 min sprawdza aktywne sesje botem. Przy aktywnym entitlementcie brak roli blokuje wyłącznie API biznesowe; bez entitlementu obecny recheck usuwa sesję. Eksport i usuwanie danych wymagają wyłącznie aktywnej sesji, więc po jej unieważnieniu nie są dostępne.
 
 ## 6. Test ręczny
 
-1. Otwórz `https://alphavault.pl`.
+1. Otwórz CTA do panelu: `https://alphavault.pl/#/pulpit` (to nie checkout).
 2. Kliknij **Zaloguj przez Discord**.
-3. Zaloguj konto z rolą Alpha → powinien pojawić się pulpit.
-4. Wyloguj się i sprawdź, że `/api/state` zwraca 401.
-5. Zaloguj konto bez roli → powinien pojawić się ekran 403.
-6. Zaloguj konto spoza serwera → powinien pojawić się ekran 403.
-7. Będąc zalogowanym zdejmij rolę i odczekaj do 5 min. Panel powinien pokazać bramkę „Brak aktywnej roli Alpha”, a `/api/state` zwrócić 401.
-8. Nadaj rolę ponownie, kliknij „Sprawdź ponownie” i zaloguj się; dostęp wraca.
+3. Konto z rolą `DISCORD_REQUIRED_ROLE_ID` albo `DISCORD_VAULT_ACCESS_ROLE_ID`, ale bez entitlementu Akademii → sprawdź ścieżkę roli; `/api/academy/materials` zwraca `403 forbidden`.
+4. Konto bez roli i z aktywnym entitlementem (nie-demo, `full`, `accessUntil=null`) → panel i materiały Akademii dostępne.
+5. Powtórz entitlement z `accessUntil` ustawionym na bieżącą datę UTC: dostęp pozostaje do końca tego dnia UTC.
+6. Konto bez roli i bez entitlementu → panel zablokowany; chronione API biznesowe zwraca `403 access_denied`. Przy istniejącym koncie i potwierdzonym `missing`/`not_member` callback logowania od razu unieważnia stare sesje.
+7. Zdejmij rolę z konta mającego aktywny entitlement i odczekaj do 5 min → panel pozostaje dostępny.
+8. Zdejmij rolę z konta bez entitlementu i odczekaj do 5 min → obecny recheck unieważnia sesję; eksport i usuwanie wymagają wtedy ponownego zalogowania, które jest odrzucane do czasu przywrócenia roli lub entitlementu.
 
-Logowanie Discord wymaga interaktywnego udziału użytkownika. Automatycznie testujemy decyzje `RoleGuard` i cron na mocku Discord (`npm run test:roles`).
+Logowanie Discord wymaga interaktywnego udziału użytkownika. CI testuje `RoleGuard` i cron na mocku Discord, ale nie wykonuje interaktywnego OAuth ani rzeczywistej walidacji Stripe przez n8n. Obecność testów mockowych nie potwierdza produkcyjnej gotowości zewnętrznej automatyzacji.
 
-**Stan 2026-11-12:** potwierdzone na produkcji — konto z rolą Alpha dostało sesję (`login.discord`), konto bez roli dostało 403 (`login.denied`, powód: brak roli Alpha). Pozostaje test konta spoza serwera.
+**Stan 2026-11-12:** historycznie potwierdzono — konto z rolą Alpha dostało sesję, konto bez roli otrzymało 403. Test odbył się przed regułą alternatywnego entitlementu i nie potwierdza obecnej macierzy dostępu; wymaga ponownej weryfikacji z kontami z entitlementem i bez niego.
 
 ## 7. Typowe błędy
 
@@ -156,9 +173,9 @@ Logowanie Discord wymaga interaktywnego udziału użytkownika. Automatycznie tes
 | --- | --- | --- |
 | `invalid_redirect_uri` | URL w panelu ≠ `DISCORD_REDIRECT_URI` | ustaw identyczny URL |
 | `invalid_client` | zły Client Secret | reset secret i aktualizacja GitHub secret |
-| 403 „Nie jesteś członkiem” | konto spoza serwera | dodaj konto do serwera |
-| 403 „Brak roli Alpha” | brak wymaganej roli | nadaj rolę |
-| 403 „Weryfikacja roli nie jest skonfigurowana” | brak Guild ID / Role ID | ustaw sekrety |
+| 403 `access_denied` | brak zaakceptowanej roli i aktywnego entitlementu Akademii | sprawdź rolę community/Alpha, status obsługi roli Vault albo entitlement; demo-modal nie aktywuje dostępu |
+| 403 `forbidden` na `/api/academy/materials` | panel jest dostępny, ale brakuje entitlementu Akademii | aktywny, nie-demo plan `full` |
+| brak potwierdzenia roli | brak Guild ID / Role ID | ustaw sekrety, jeśli używana ma być ścieżka roli; entitlement pozostaje niezależny |
 | 503 „Nie udało się sprawdzić roli” | Discord 429/5xx, konto nigdy niezweryfikowane | ponów logowanie za chwilę |
 | `roleRecheck.status=error` | bot nie widzi członka lub token jest zły | sprawdź bota, `DISCORD_BOT_TOKEN`, uprawnienia |
 | 400 „Sesja logowania wygasła” | >10 min lub zły state | odśwież stronę |

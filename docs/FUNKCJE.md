@@ -14,21 +14,23 @@ Legenda:
 | Funkcja | Stan | Opis |
 |---|---|---|
 | Logowanie Discord OAuth2 | ✅ | `GET /auth/discord` → callback → sesja w MySQL; wymaga danych aplikacji Discord |
-| Weryfikacja roli Alpha | ✅ | logowanie tokenem użytkownika; cron co 5 min botem, odebranie roli usuwa sesje i pokazuje bramkę |
+| Weryfikacja ról Discord | ✅ | logowanie i cron co 5 min akceptują skonfigurowaną rolę community/Alpha lub Vault; entitlement Akademii pozostaje niezależną ścieżką |
+| Rola Vault w dostępie aplikacji | ✅ | `DISCORD_VAULT_ACCESS_ROLE_ID` jest akceptowana (domyślnie `1579120001934172300`); writer ma stały ID guard i wymaga `Manage Roles`, co koliduje z polityką `View Channels`-only |
+| Dostęp do panelu | ✅ | zaakceptowana rola community/Alpha lub Vault albo aktywny entitlement Akademii; materiały Akademii nadal wymagają entitlementu |
 | Logowanie demo | ✅ | `POST /auth/demo`, osobne konto `demo-<hash>` per przeglądarka (cookie `av_demo`), dane z `db/demo-state.json`; daty stanu przesuwane na dziś przy seedzie i cyklicznie co 60 min |
 | Wylogowanie | ✅ | usuwa sesję z DB i cookie |
 | „Nie wylogowuj mnie” | ✅ | zapis w stanie; cookie 30 dni; przełącznik dostępny z klawiatury z `role="switch"` i `aria-checked` |
 | Dostępność logowania | ✅ | ukryty panel aplikacji jest `inert` i `aria-hidden`; zakup, dokumentacja i logowanie to prawdziwe przyciski; fokus wraca do właściwego elementu po zamknięciu nakładki |
 | Profil (imię, e-mail, avatar) | ✅ | imię i avatar zapisują się w stanie; avatar Discord jest domyślny |
-| Subskrypcja (plan, data) | ✅ | z tabeli `users`; data pokazywana tylko, gdy jest ustawiona; ekran wygasłej subskrypcji |
+| Subskrypcja (plan, data) | ✅ | z tabeli `users`; entitlement Akademii wymaga planu `full`, konta nie-demo i aktywnej daty (`null` lub do końca dnia UTC); dostęp do panelu może niezależnie wynikać z roli community/Alpha lub Vault |
 | Zmiana planu demo | ✅ | przyciski podglądu; nadpisanie serwerowe po odświeżeniu |
-| Usunięcie konta | ✅ | `DELETE /api/account` (kaskada) |
+| Usunięcie konta | ✅ | `DELETE /api/account` (kaskada); wymaga sesji, nie entitlementu panelu |
 | Eksport danych ZIP | ✅ | JSON, CSV transakcji, CSV podatków, plany, screeny, avatar |
-| Eksport JSON przez API | ✅ | `GET /api/me/export` |
+| Eksport JSON przez API | ✅ | `GET /api/me/export`; wymaga sesji, nie entitlementu panelu |
 | Ticker notowań | ✅ | `GET /api/quotes` co 60 s; realne ceny Yahoo Finance; `stale` i ostatni dobry zestaw przy błędzie; bez danych pasek pusty |
 | Statusy w nagłówku | ✅ | bez technicznych etykiet bazy; chip giełd (nazwa + czas sync) tylko przy aktywnym połączeniu, bez połączeń ukryty |
 
-> Płatności Stripe nie są podłączone. Modal zakupu jest demonstracyjny i nie pobiera pieniędzy.
+> Modal i przyciski ofert są demonstracyjne i nie inicjują transakcji. Ten stan UI nie potwierdza konfiguracji Stripe ani zewnętrznego workflow n8n.
 
 ---
 
@@ -215,7 +217,7 @@ Limity liczone są z **zamkniętych** transakcji. Silnik nie zna ruchów śródd
 | Błąd synchronizacji | ✅ | ostatni dobry zestaw pozostaje; UI pokazuje stan „błąd synchronizacji” |
 | Rezerwacja konsultacji | ✅ | wejście z panelu konsultacji na pulpicie; niezależna od synchronizacji, zapis w stanie |
 | Dołącz / przypomnienie | ✅ | „Dołącz” widoczne przez cały czas, gdy wydarzenie ma link; brak blokady 15 minut i komunikatu o odblokowaniu; przypomnienie z wyborem 5/15/30/60 min, raz na wydarzenie |
-| Nagrania | ✅ | „Ostatnie nagrania” pokazują materiały z wiadomości Discord przez `/api/academy/materials`: tytuł, autora, datę i link do wiadomości; lista odświeża się przy wejściu w Akademię i cyklicznie. Brak materiałów = lokalne `state.recordings` lub empty-state; zaseedowane demo `rec1..rec5` nie pojawia się na koncie produkcyjnym. Kategorie i filtr; link YouTube z lokalnego wpisu w panelu |
+| Nagrania | ✅ | „Ostatnie nagrania” pokazują materiały z wiadomości Discord przez `/api/academy/materials`: tytuł, autora, datę i link do wiadomości; endpoint wymaga aktywnego entitlementu Akademii niezależnie od roli Discord. Lista odświeża się przy wejściu w Akademię i cyklicznie. Brak materiałów = lokalne `state.recordings` lub empty-state; zaseedowane demo `rec1..rec5` nie pojawia się na koncie produkcyjnym. Kategorie i filtr; link YouTube z lokalnego wpisu w panelu |
 | Postęp kursu i bootcampu | ✅ | postęp kursu liczony z `meta.courseDone` (12 lekcji), bootcamp z `meta.bootcampDone` (6 modułów); checklisty w modalach zapisują się i od razu aktualizują paski |
 | Słownik krypto | ✅ | 55 pojęć w modalu z wyszukiwaniem |
 | Alpha Testy | ✅ | 6 pytań, wynik zapisany w `meta.alphaTestScore` |
@@ -323,7 +325,7 @@ Poświadczenia są szyfrowane po stronie serwera (`INTEGRATIONS_KEY`) i nigdy ni
 | Polityka prywatności | ✅ | osobna strona `/polityka-prywatnosci`; §13.2 opisuje MCP, odbiorców, zakres, retencję i wycofanie zgody; linki w stopce, logowaniu, zakupie, modalu Akademii, Mentorze AI oraz ekranach wygaśnięcia i braku roli |
 | Regulamin | ✅ | osobna strona `/regulamin`; linki w stopce, logowaniu, zakupie, modalu Akademii oraz ekranach wygaśnięcia i braku roli |
 | „Czym jest Akademia?” | ✅ | modal |
-| Zakup + zgody | 🟡 | modal, checkboxy, aktywacja planu demo; brak Stripe |
+| Zakup + zgody | 🟡 | obecny modal i checkboxy są demonstracyjne, nie inicjują transakcji ani nie aktywują entitlementu; konfiguracja zewnętrznego Stripe/n8n nie jest tu weryfikowana. CTA do panelu prowadzi dokładnie do `https://alphavault.pl/#/pulpit` — to nie checkout |
 
 Dokumenty prawne: wersja 1.0 z 12.11.2026, bez placeholderów. Wymagają okresowej weryfikacji prawnej. Pliki: `public/regulamin.html` i `public/polityka-prywatnosci.html`.
 

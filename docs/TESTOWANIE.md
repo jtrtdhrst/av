@@ -25,8 +25,8 @@ CI używa MySQL 8.4, PHP 8.3, Node 24 i systemowego Chrome. Konfiguracja testowa
 | Quotes tests | cache, TTL, fallback, E2E notowań |
 | Demo state tests | przesunięcie dat fixture demo, idempotencja, plany jako punkt zaczepienia |
 | Wearables E2E | OAuth2/PKCE, rotacja tokenów, UI, bezpieczeństwo |
-| API E2E | health, sesja, CSRF, walidacja SL/źródła/daty/closedAt, korekta ręcznego zamkniętego wykonania i łączny `resultOverride`, niezmienność zewnętrznych ID/importowanych wykonań, no-op zachowuje `revision` i ISO `updatedAt`, legacy close bez SL, stan, events, macro, admin, eksport i cleanup fixture |
-| UI E2E | 15 widoków, Akademia bez karty konsultacji z kartą live na pełną szerokość, panel konsultacji ze skrótu pulpitu (wydarzenie, przypomnienia, rezerwacja, Dziennik), rozwijane konta, wiele planów dnia, poziomy i podsumowanie realizacji; natychmiastowe oznaczenie nie gubi szkicu tekstu, także po utracie fokusu i renderze w tle, kopia oznaczonego planu z wczoraj resetuje status; historyczna checklista przy zmianie konfiguracji, wymagany SL, PnL po dacie realizacji, brak sukcesu przy błędzie zapisu zamknięcia, własny procent częściowego TP z powrotem do 100% po wyczyszczeniu, auto SL/TP bez notowań, 4 wydarzenia w kafelku miesiąca, tworzenie/usuwanie konta i wpłaty z odrzuceniem duplikatu nazwy, import CSV bez fikcyjnych metryk/PnL, statystyki, brak nieprzechwyconych wyjątków JS i cleanup fixture; audyt a11y: inert logowania, prawdziwe przyciski CTA, przełączniki/chipy/ocena/checklista z klawiaturą i ARIA, wiersz dziennika Enterem, Escape tylko wierzchniego modala, toast live region, brak fikcyjnych nagrań, błąd MCP bez pustego stanu, etykiety i waluta kalkulatora |
+| API E2E | health, sesja, CSRF, walidacja SL/źródła/daty/closedAt, korekta ręcznego zamkniętego wykonania i łączny `resultOverride`, niezmienność zewnętrznych ID/importowanych wykonań, no-op zachowuje `revision` i ISO `updatedAt`, legacy close bez SL, panelowa macierz dostępu, Oura i panel MCP, eksport oraz `DELETE /api/state` z cleanupem fixture; `DELETE /api/account` nie jest testowane |
+| UI E2E | 15 widoków, oferta i przyciski jawnie oznaczone jako podgląd demo bez podłączonych płatności, Akademia bez karty konsultacji z kartą live na pełną szerokość, panel konsultacji ze skrótu pulpitu (wydarzenie, przypomnienia, rezerwacja, Dziennik), rozwijane konta, wiele planów dnia, poziomy i podsumowanie realizacji; natychmiastowe oznaczenie nie gubi szkicu tekstu, także po utracie fokusu i renderze w tle, kopia oznaczonego planu z wczoraj resetuje status; historyczna checklista przy zmianie konfiguracji, wymagany SL, PnL po dacie realizacji, brak sukcesu przy błędzie zapisu zamknięcia, własny procent częściowego TP z powrotem do 100% po wyczyszczeniu, auto SL/TP bez notowań, 4 wydarzenia w kafelku miesiąca, tworzenie/usuwanie konta i wpłaty z odrzuceniem duplikatu nazwy, import CSV bez fikcyjnych metryk/PnL, statystyki, brak nieprzechwyconych wyjątków JS i cleanup fixture; audyt a11y: inert logowania, prawdziwe przyciski CTA, przełączniki/chipy/ocena/checklista z klawiaturą i ARIA, semantyczny `#roleGate` dialog z nazwą, eksport ukryty bez sesji, utrata `hasAcademyAccess` ukrywa Akademię i czyści stare materiały, wiersz dziennika Enterem, Escape tylko wierzchniego modala, toast live region, brak fikcyjnych nagrań, błąd MCP bez pustego stanu, etykiety i waluta kalkulatora |
 | Integracje E2E | mocki OKX/BingX/WEEX/MetaApi/EA, batch 501, rollback, czas źródłowy/UTC, limit stron i brak kursora bez częściowego importu |
 | Tax E2E | PIT-38, CSV/PDF, wpłaty/wypłaty |
 | PWA E2E | manifest, SW, instalacja, push, offline |
@@ -107,14 +107,31 @@ Wymaga Chrome/Edge (Playwright). Jeśli brak przeglądarki, test API nadal przec
 - pusty sukces czyści listę i soft-deletuje rekordy,
 - powrót wydarzenia przywraca rekord.
 
-## Rola i recheck — 18 scenariuszy
+## Rola i recheck
 
 `npm run test:roles`:
 
-- `tests/role-guard.test.php` — interpretacja odpowiedzi Discord (`ok`, `missing`, `not_member`, 429, 5xx, 403 bota) i decyzje logowania (403, 503, grace dla zweryfikowanych, fail closed bez konfiguracji),
-- `tests/role-recheck.e2e.mjs` — lokalny mock Discord + MySQL: rola obecna utrzymuje sesję, brak roli usuwa sesję i dodaje `access.role_revoked`, błąd 500 nie odbiera dostępu, 404 odbiera, 429 jest ponawiane, blokada cronu pomija równoległy przebieg.
+- `tests/role-guard.test.php` — interpretacja odpowiedzi Discord (`ok`, `missing`, `not_member`, 429, 5xx, 403 bota), decyzje logowania, demo tylko przy `allowDemoLogin=true` oraz izolowany probe wartości domyślnej i override `DISCORD_VAULT_ACCESS_ROLE_ID`; testy używają mocków i nie wykonują interaktywnego OAuth,
+- `tests/role-recheck.e2e.mjs` — lokalny mock Discord + MySQL: fixture bez entitlementu z istniejącą sesją wywołuje `RoleGuard::revokeMissingRole` i sprawdza `role_verified=0`, brak aktywnych sesji oraz audyt; recheck: rola obecna utrzymuje sesję, brak roli bez entitlementu ją unieważnia, a aktywny entitlement zachowuje sesję przy `roleVerified=false`; błąd 500 nie odbiera wcześniejszego stanu, 404 odbiera rolę, 429 jest ponawiane, blokada cronu pomija równoległy przebieg. Test wywołuje metodę revoke bezpośrednio, nie wykonuje OAuth callbacku.
 
 Test nie używa prawdziwego Discorda ani danych klientów.
+
+## Macierz dostępu do panelu i Akademii
+
+Kontrakt przypadków do pokrycia w CI; ta lista opisuje oczekiwane wyniki i nie jest raportem wykonania testów:
+
+| Rola Discord | Entitlement Akademii | Oczekiwany wynik |
+|---|---|---|
+| zaakceptowana community/Alpha | brak | API biznesowe panelu dostępne; `/api/academy/materials` zwraca `403 forbidden` |
+| zaakceptowana Vault | brak | API biznesowe panelu dostępne; `/api/academy/materials` zwraca `403 forbidden` |
+| brak/niezweryfikowana | aktywny | panel i materiały Akademii dostępne |
+| brak/niezweryfikowana | brak | API biznesowe panelu zwraca `403 access_denied` |
+
+Entitlement jest aktywny wyłącznie dla konta nie-demo z planem `full` oraz jawnie obecnym `accessUntil=null`/`access_until=null` albo datą aktywną do końca tego dnia UTC. Brak klucza `accessUntil` i `access_until` odmawia dostępu. CI sprawdza `null`, brak klucza, aktywną datę, granicę końca dnia UTC, datę minioną oraz konto demo. `roleVerified=false` samo nie blokuje panelu. Brak sesji dla API biznesowego zwraca `401`. Aplikacyjna weryfikacja roli akceptuje skonfigurowany ID community/Alpha lub Vault; CI nie wykonuje interaktywnego OAuth z Discordem, a macierz powyżej opisuje kontrakt dostępu.
+
+API E2E pokrywa `/api/me` anonimowego, użytkownika z dostępem oraz aktywną sesję bez dostępu (`403 access_denied`). Eksport danych (`GET /api/me/export`) i reset stanu (`DELETE /api/state`) są sprawdzane przy aktywnej sesji bez roli i entitlementu; po resecie stan fixture jest odtwarzany. `DELETE /api/state` bez sesji zwraca `401`; brak Origin jest akceptowany, a podany obcy Origin zwraca `403 bad_origin` i nie modyfikuje stanu. Usunięcie konta (`DELETE /api/account`) pozostaje wymaganym kontraktem sesyjnym, ale nie jest obecnie testowane przez API E2E. Bieżące testy rechecku potwierdzają usunięcie sesji, gdy jednocześnie brakuje roli i entitlementu; dlatego nie potwierdzają dostępu do tych operacji po takim rechecku. Powyższa macierz opisuje wymagany kontrakt i nie jest raportem wykonania testów.
+
+CTA do panelu musi wskazywać dokładnie `https://alphavault.pl/#/pulpit`; to nie checkout. UI sprawdza, że modal i przyciski pozostają demonstracyjne i nie inicjują transakcji; test nie określa stanu zewnętrznego Stripe ani n8n.
 
 ## Prop challenge — 27 scenariuszy
 
@@ -163,17 +180,21 @@ CI uruchamia `tests/macro-events.test.php`; AV-engineer nie uruchamia tej suite 
 
 Suite używa bazy testowej skonfigurowanej przez workflow CI; nie pobiera feedów z sieci.
 
-## API — 23 scenariusze
+## API E2E
 
 `tests/api.e2e.mjs` sprawdza:
 - health + MySQL,
-- `/api/me` bez sesji,
+- `/api/me` bez sesji, z autoryzowanym użytkownikiem i z aktywną sesją bez dostępu,
+- spójność `demoAllowed` pomiędzy health i `/api/me`,
 - `/api/state`, `/api/events` i `/api/macro-events` bez sesji = 401,
+- `DELETE /api/state` bez sesji = 401,
 - demo login + cookie HttpOnly/SameSite,
 - OAuth start bez konfiguracji = 503,
 - callback ze złym `state` = 400,
 - `/api/me` z sesją,
-- `/api/events` z sesją,
+- `/api/events` z sesją i dostępem panelowym (zaakceptowana rola community/Alpha lub Vault albo aktywny entitlement Akademii),
+- panelowy MCP: `/api/mcp` zwraca `200` dla role-only i academy-only oraz `403 access_denied` bez roli i entitlementu,
+- Oura start/callback: `403 access_denied` bez dostępu panelowego; role-only i academy-only przechodzą bramkę (`302` lub konfiguracyjne `503` dla startu, `400` dla callbacku z nieznanym `state`),
 - `/api/macro-events` z sesją (kształt, impact 2/3 i UTC ISO),
 - `/api/admin/events` bez uprawnień = 403,
 - GET/PUT state + MySQL,
@@ -182,7 +203,9 @@ Suite używa bazy testowej skonfigurowanej przez workflow CI; nie pobiera feedó
 - CSRF / złe `Origin` = 403,
 - UI `/`,
 - `/docs/API.md`,
-- eksport JSON,
+- `GET /api/me/export` dostępny przy aktywnej sesji bez entitlementu panelu,
+- `DELETE /api/state` dostępny przy aktywnej sesji bez roli i entitlementu; brak Origin jest akceptowany, zły Origin zwraca `403 bad_origin` bez zmiany stanu, fixture jest odtwarzany po teście,
+- `DELETE /api/account` jest wymaganym kontraktem sesyjnym, ale nie jest obecnie objęty API E2E,
 - przywrócenie stanu,
 - logout + unieważnienie sesji.
 
@@ -207,6 +230,9 @@ Migracje: `php app/db/migrate.php` na czystej bazie tworzy wszystkie tabele z `d
 `tests/ui.e2e.mjs` używa Playwright + systemowego Chrome/Edge:
 
 - start UI i modal logowania,
+- bootstrap fail-closed dla 401 i offline, gdy nie ma wcześniejszej autoryzacji serwera,
+- demo omija bramkę wyłącznie przy `demoAllowed=true`,
+- etykiety ofert w logowaniu i modalnym podglądzie są jawnie oznaczone `Podgląd … · demo`; sprawdzamy, że UI nie inicjuje transakcji, bez wniosków o stanie zewnętrznego Stripe/n8n,
 - demo login + sesja,
 - 47 transakcji z MySQL,
 - live i konsultacja z `/api/events`; Akademia bez karty konsultacji, live na pełną szerokość, szczegóły/akcje konsultacji zachowane w panelu ze skrótu pulpitu; poprawna przyszła rezerwacja lokalna widoczna bez wydarzenia Discord, przeszła ukryta,
@@ -225,12 +251,12 @@ Migracje: `php app/db/migrate.php` na czystej bazie tworzy wszystkie tabele z `d
 - kalkulator: wybór portfela wiąże bieżące saldo z `account.balance`, jego zmiana aktualizuje kalkulator, ręczny `#cBal` odłącza i pozostaje override; saldo 0/brak nie używa `account.start`; niezależny oracle sizingu: 10 000 × 1% ÷ (100−95) = 20 jednostek bazowych; gotowe R:R 1:1, 1:1,2, 1:1,5, 1:2, 1:3, 1:5 lub własne; SL/TP zgodne z wybranym stosunkiem; ręczna cena wejścia nie jest nadpisywana przez live ani przez auto SL/TP; bez notowań auto SL/TP liczy od wpisanej ceny i pokazuje komunikat; etykiety pól oraz waluta portfela w saldzie, wyniku i krokach; uśrednianie wejść i wiele TP,
 - statystyki: zakres ogólny pozostaje niezależny od kalendarza PnL przy zmianie obu zakresów; kalendarz PnL ma własny zakres 7/30 dni lub miesiąc i nawigację okresu; partiale są grupowane wg `partials[].at`, końcowa część wg `closedAt`, z fallbackiem do `trade.date`; niezależne fixture granic inclusive: 7D=10, 30D=25, 90D=35, All=46 dla realizacji −6:+10, −7:+20, −29:−5, −30:+7, −89:+3, −90:+11,
 - statystyki: wyniki transakcji i R zapisane jako tekst (np. z API/MCP) są sumowane numerycznie — net, GP/GL, profit factor, expectation, equity, PnL dnia i statystyki setupu,
-- akademia: karta live na pełną szerokość, „Dołącz” dostępne przez cały czas bez komunikatu o odblokowaniu, własny czas przypomnienia, harmonogram tydzień/miesiąc z odświeżaniem i rozwinięciem wydarzeń cyklicznych, 4 wydarzenia w jednym kafelku miesiąca bez zamiany na licznik, kategorie nagrań, empty-state bez fikcyjnej listy przy pustym `state.recordings`, materiały Discord trafiające do „Ostatnich nagrań” z linkiem do wiadomości, odtwarzanie lokalnego linku, postęp kursu (12 lekcji) i bootcampu (6 modułów), słownik z wyszukiwaniem, Alpha Testy z wynikiem, złote zasady; skrót pulpitu otwiera szczegóły, przypomnienia, rezerwację i akcję Dziennika konsultacji,
+- akademia: karta live na pełną szerokość, „Dołącz” dostępne przez cały czas bez komunikatu o odblokowaniu, własny czas przypomnienia, harmonogram tydzień/miesiąc z odświeżaniem i rozwinięciem wydarzeń cyklicznych, 4 wydarzenia w jednym kafelku miesiąca bez zamiany na licznik, kategorie nagrań, empty-state bez fikcyjnej listy przy pustym `state.recordings`, materiały Discord trafiające do „Ostatnich nagrań” z linkiem do wiadomości, odtwarzanie lokalnego linku, utrata serwerowego `hasAcademyAccess` ukrywa Akademię i czyści cache/stare materiały, postęp kursu (12 lekcji) i bootcampu (6 modułów), słownik z wyszukiwaniem, Alpha Testy z wynikiem, złote zasady; skrót pulpitu otwiera szczegóły, przypomnienia, rezerwację i akcję Dziennika konsultacji,
 - filtry dziennika, szczegóły transakcji,
 - nagłówek: brak technicznego statusu bazy, ukryty chip giełd bez połączeń, ticker z `/api/quotes`,
 - tryb ochronny: deterministyczne 2 straty dnia i obejście limitu,
 - kalkulator, statystyki, integracje MCP Mentora (adres, zakładki ChatGPT/Claude/Grok, kopiowanie, status pill zgodny z lokalną konfiguracją `/api/mcp` — bez twierdzeń o zdalnej dostępności, kontrolowany fallback na błąd API, allowlista Claude), akademia, brak nieprzechwyconych wyjątków JavaScript w całym przebiegu UI,
-- dostępność: logowanie blokuje fokus w panelu przez `inert`, CTA zakupu/dokumentacji to przyciski, przełączniki i chipy działają Enterem/spacją z ARIA, wiersz dziennika otwiera modal Enterem, Escape zamyka tylko wierzchnią warstwę, toast jest live region, błąd MCP nie pokazuje pustego stanu jednocześnie,
+- dostępność: logowanie blokuje fokus w panelu przez `inert`, `#roleGate` ma semantykę modalnego dialogu, dostępną nazwę i focus trap, linki eksportu są ukryte bez aktywnej sesji, CTA zakupu/dokumentacji to przyciski, przełączniki i chipy działają Enterem/spacją z ARIA, wiersz dziennika otwiera modal Enterem, Escape zamyka tylko wierzchnią warstwę, toast jest live region, błąd MCP nie pokazuje pustego stanu jednocześnie,
 - prop: 9 szablonów, nowy challenge + 4 KPI,
 - prop: walidacja formularza i XSS w nazwie,
 - prop: alarm limitu + banner na pulpicie,

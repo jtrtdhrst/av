@@ -56,7 +56,8 @@ W `miloszspyrka-code/av` → Settings → Secrets and variables → Actions:
 | `DISCORD_REDIRECT_URI` | `https://alphavault.pl/auth/discord/callback` |
 | `DISCORD_GUILD_ID` | ID serwera Alpha Moves |
 | `DISCORD_REQUIRED_ROLE_ID` | ID roli Alpha |
-| `DISCORD_BOT_TOKEN` | token bota read-only do scheduled events i rechecku roli |
+| `DISCORD_VAULT_ACCESS_ROLE_ID` | zaakceptowana rola Vault; domyślnie i dla role writera `1579120001934172300` |
+| `DISCORD_BOT_TOKEN` | token do GET scheduled events/rechecku; osobny writer roli Vault wymaga `Manage Roles`, co koliduje z polityką `View Channels`-only |
 | `DISCORD_ROLE_RECHECK_SECONDS` | próg rechecku roli (minimum 300, domyślnie 300) |
 | `ADMIN_DISCORD_IDS` | opcjonalna lista Discord ID administratorów (po przecinku) |
 | `OURA_CLIENT_ID`, `OURA_CLIENT_SECRET` | aplikacja OAuth2 w Oura Cloud (scope `daily`; bez nich kafelek jest nieaktywny) |
@@ -74,21 +75,22 @@ Zmienne repozytorium:
 
 ## 4. Discord
 
+Workflow produkcyjny ustawia `DISCORD_DEFAULT_PLAN=full` i `DISCORD_TRIAL_DAYS=0`. Zgodnie z regułą entitlementu nowe konto nie-demo z `plan=full` i `access_until=NULL` otrzymuje aktywny, bezterminowy dostęp do Akademii; usunięcie roli Discord nie odbiera tego dostępu.
+
 W Discord Developer Portal:
 
 - OAuth2 → Redirects: dodaj `https://alphavault.pl/auth/discord/callback`,
 - scopes: `identify`, `guilds.members.read`,
-- logowanie sprawdza rolę tokenem użytkownika: `GET /users/@me/guilds/{guild_id}/member`,
+- logowanie sprawdza członkostwo i zaakceptowaną rolę community/Alpha lub Vault tokenem użytkownika: `GET /users/@me/guilds/{guild_id}/member`,
 - cron co 5 min sprawdza aktywne sesje botem: `GET /guilds/{guild_id}/members/{user_id}`,
-- bot ma tylko `View Channels`, bez Manage Events i bez Privileged Gateway Intents.
+- synchronizacja wydarzeń i recheck używają odczytu; bot nie ma `Manage Events` ani Privileged Gateway Intents. Osobny Vault role writer używa tego tokenu i wymaga `Manage Roles`; nie zmieniać uprawnień, konflikt z polityką `View Channels`-only pozostaje nierozwiązany.
 
-Backend odmawia dostępu, gdy:
+Panel/API biznesowe odmawia dostępu, gdy jednocześnie:
 
-- użytkownik nie jest członkiem serwera,
-- użytkownik nie ma wymaganej roli,
-- `DISCORD_GUILD_ID` lub `DISCORD_REQUIRED_ROLE_ID` nie są ustawione (fail closed).
+- użytkownik nie ma zweryfikowanej roli community/Alpha ani Vault i nie ma aktywnego entitlementu Akademii (konto nie-demo, plan `full`, `accessUntil=null` lub aktywne do końca dnia UTC),
+- ścieżka roli jest wyłączona, gdy brak `DISCORD_GUILD_ID` albo obu ID ról (`DISCORD_REQUIRED_ROLE_ID`, `DISCORD_VAULT_ACCESS_ROLE_ID`); aktywny entitlement pozostaje niezależny.
 
-Odebranie roli w Discordzie usuwa wszystkie sesje użytkownika w ciągu maksymalnie 5 minut (`access.role_revoked`). Chwilowy błąd Discorda nie odbiera dostępu osobom już zweryfikowanym.
+Odebranie roli ustawia `roleVerified=false`. Przy aktywnym entitlementcie sesja i API panelowe pozostają dostępne; bez entitlementu recheck unieważnia wszystkie sesje. `GET /api/me/export`, `DELETE /api/account` i `DELETE /api/state` wymagają wyłącznie aktywnej sesji, więc po jej unieważnieniu nie są dostępne. Błąd Discorda nie blokuje aktywnego entitlementu ani kont wcześniej zweryfikowanych rolą.
 
 ## 4a. Urządzenia zdrowotne
 
@@ -164,7 +166,7 @@ Brak osobnego wpisu w LH Cron. 5-minutowy wrapper wywołuje `bin/sync-demo-state
 
 Wymagania:
 
-- `DISCORD_BOT_TOKEN`, `DISCORD_GUILD_ID` i `DISCORD_REQUIRED_ROLE_ID` w `~/public_html/alphavault.pl/.app/config.json`,
+- `DISCORD_BOT_TOKEN`, `DISCORD_GUILD_ID`, `DISCORD_REQUIRED_ROLE_ID` i `DISCORD_VAULT_ACCESS_ROLE_ID` w `~/public_html/alphavault.pl/.app/config.json`,
 - bot z uprawnieniem `View Channels`, bez uprawnień do zarządzania wydarzeniami,
 - brak Privileged Gateway Intents,
 - katalog `~/public_html/alphavault.pl/.app/logs` z prawami 700.
@@ -258,7 +260,7 @@ Po deployu:
 
 - Hosting współdzielony: brak Node.js na produkcji, brak własnego procesu daemon.
 - `rsync --delete` jest używany tylko w dedykowanych katalogach `alphavault.pl` i `.app`; przed nim wykonywany jest backup.
-- Testy Discord wymagają interaktywnego logowania użytkownika z wymaganą rolą.
+- Testy Discord wymagają interaktywnego logowania konta z rolą Alpha lub aktywnym entitlementem Akademii; test braku obu warunków sprawdza `403 access_denied`.
 - GitHub Actions może być zablokowane przez billing — wtedy deploy nie startuje i jest to BLOCKER; nie ma lokalnej alternatywy.
 
 ## 10. Monitoring

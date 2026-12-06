@@ -67,6 +67,7 @@ const env = {
   DISCORD_BOT_TOKEN: 'test-bot-token',
   DISCORD_ROLE_RECHECK_SECONDS: '300',
 };
+const immediateRevokeUser = 'role-login-revoke-e2e-user';
 
 function phpJson(command, ...args) {
   const raw = execFileSync(php, [helper, command, ...args], { cwd: ROOT, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
@@ -85,6 +86,21 @@ async function cron() {
 try {
   execFileSync(php, ['app/db/migrate.php'], { cwd: ROOT, env, stdio: 'ignore' });
   phpJson('cleanup', 'role-e2e-user');
+  phpJson('cleanup', immediateRevokeUser);
+
+  // Direct fixture for the OAuth denial path; exercise the transactional revoke method.
+  phpJson('seed', immediateRevokeUser, 'role-login-revoke-e2e-token', 'role_only');
+  let immediateRevokeState = phpJson('state', immediateRevokeUser);
+  assert.equal(String(immediateRevokeState.user.role_verified), '1');
+  assert.equal(immediateRevokeState.user.plan, 'solo');
+  assert.equal(immediateRevokeState.sessions, 1);
+  phpJson('revoke_missing_role', immediateRevokeUser);
+  immediateRevokeState = phpJson('state', immediateRevokeUser);
+  assert.equal(String(immediateRevokeState.user.role_verified), '0');
+  assert.equal(immediateRevokeState.user.role_check_status, 'missing');
+  assert.equal(immediateRevokeState.sessions, 0);
+  assert.equal(immediateRevokeState.auditRevoked, 1);
+  log('RoleGuard::revokeMissingRole: brak entitlementu unieważnia istniejącą sesję', true);
 
   // 1. Rola obecna — sesja zostaje.
   phpJson('seed', 'role-e2e-user');
@@ -111,7 +127,20 @@ try {
   assert.equal(state.auditRevoked, 1);
   log('brak roli: sesja unieważniona + audit', true, output);
 
-  // 3. Błąd Discorda — fail open dla wcześniej zweryfikowanego.
+  // 3. Aktywna Akademia zachowuje sesję, nawet gdy recheck oznaczy brak roli.
+  phpJson('seed', 'role-e2e-user', 'role-e2e-token', 'academy_active');
+  phpJson('expire', 'role-e2e-user');
+  mode = 'missing';
+  output = await cron();
+  state = phpJson('state', 'role-e2e-user');
+  assert.match(output, /success checked=1 revoked=0 errors=0/);
+  assert.equal(String(state.user.role_verified), '0');
+  assert.equal(state.user.role_check_status, 'missing');
+  assert.equal(state.sessions, 1);
+  assert.equal(state.auditRevoked, 0);
+  log('aktywna Akademia: brak roli oznacza role_verified=0, ale sesja zostaje', true, output);
+
+  // 4. Błąd Discorda — fail open dla wcześniej zweryfikowanego.
   phpJson('seed', 'role-e2e-user');
   phpJson('expire', 'role-e2e-user');
   mode = 'error';
@@ -123,7 +152,7 @@ try {
   assert.equal(state.checkStatus, 'error');
   log('błąd Discord = fail open (kupujący nie traci dostępu)', true, output);
 
-  // 4. 404 — brak członkostwa, sesja usunięta.
+  // 5. 404 — brak członkostwa, sesja usunięta.
   phpJson('seed', 'role-e2e-user');
   phpJson('expire', 'role-e2e-user');
   mode = 'not_member';
@@ -133,7 +162,7 @@ try {
   assert.equal(state.sessions, 0);
   log('404: brak członkostwa = dostęp odebrany', true, output);
 
-  // 5. 429 z Retry-After — ponowna próba kończy się sukcesem.
+  // 6. 429 z Retry-After — ponowna próba kończy się sukcesem.
   phpJson('seed', 'role-e2e-user');
   phpJson('expire', 'role-e2e-user');
   mode = 'ok';
@@ -146,7 +175,7 @@ try {
   assert.ok(requests >= 2, 'oczekiwano ponownej próby po 429');
   log('429: Retry-After i ponowna próba', true, `requests=${requests}`);
 
-  // 6. Lock — drugi cron nie nakłada się.
+  // 7. Lock — drugi cron nie nakłada się.
   phpJson('seed', 'role-e2e-user');
   phpJson('expire', 'role-e2e-user');
   phpJson('lock', 'role-e2e-user');
@@ -157,6 +186,7 @@ try {
   log('lock: równoległy cron pominięty', true, output);
 
   phpJson('cleanup', 'role-e2e-user');
+  phpJson('cleanup', immediateRevokeUser);
   const failed = results.filter((r) => !r.ok);
   console.log(`\n${results.length - failed.length}/${results.length} PASS`);
   if (failed.length) process.exitCode = 1;
@@ -164,6 +194,7 @@ try {
   console.error('\nFAIL  test przerwany:', err.message);
   process.exitCode = 1;
   try { phpJson('cleanup', 'role-e2e-user'); } catch {}
+  try { phpJson('cleanup', immediateRevokeUser); } catch {}
 } finally {
   server.close();
 }
