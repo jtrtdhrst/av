@@ -132,7 +132,10 @@ final class Discord
             ];
         }
         $roles = $member['body']['roles'] ?? [];
-        if (!is_array($roles) || !in_array($this->config->discord['requiredRoleId'], $roles, true)) {
+        $hasCommunityRole = is_array($roles) && in_array($this->config->discord['requiredRoleId'], $roles, true);
+        $vaultRole = (string) ($this->config->discord['vaultAccessRoleId'] ?? '');
+        $hasPaidVaultRole = $vaultRole !== '' && is_array($roles) && in_array($vaultRole, $roles, true);
+        if (!$hasCommunityRole && !$hasPaidVaultRole) {
             return [
                 'checked' => true,
                 'ok' => false,
