@@ -98,12 +98,16 @@ function av_handle_auth(Config $config, Db $db, Auth $auth, Discord $discord, ?a
                 );
             }
             $remember = (string) ($_GET['remember'] ?? '1') !== '0';
+            $activationSession = (string) ($_GET['activate'] ?? '');
+            if ($activationSession !== '' && !preg_match('/^cs_live_[A-Za-z0-9]{12,180}$/D', $activationSession)) {
+                av_auth_error(400, 'Nieprawidłowa sesja zakupu', 'Sprawdź link aktywacyjny z płatności Stripe.');
+            }
             $state = $auth->randomToken(24);
             $expires = time() + 600;
             $db->execute('DELETE FROM oauth_states WHERE expires_at < UTC_TIMESTAMP()');
             $db->execute(
                 'INSERT INTO oauth_states (state, remember, redirect_to, expires_at) VALUES (?, ?, ?, ?)',
-                [$state, $remember ? 1 : 0, '/', gmdate('Y-m-d H:i:s', $expires)]
+                [$state, $remember ? 1 : 0, $activationSession !== '' ? 'vault-claim:' . $activationSession : '/', gmdate('Y-m-d H:i:s', $expires)]
             );
             header('Set-Cookie: ' . $auth->serializeCookie($config->oauthCookie, $state, [
                 'maxAge' => 600,
@@ -152,6 +156,27 @@ function av_handle_auth(Config $config, Db $db, Auth $auth, Discord $discord, ?a
             }
             $profile = $me['body'];
             $profile['avatar_url'] = $discord->avatarUrl($profile);
+            $destination = (string) ($row['redirect_to'] ?? '');
+            // A paid buyer may connect Discord before joining the guild. This path
+            // never grants a product session or Discord role: n8n checks Stripe.
+            if (str_starts_with($destination, 'vault-claim:')) {
+                $checkoutSessionId = substr($destination, strlen('vault-claim:'));
+                if (!preg_match('/^cs_live_[A-Za-z0-9]{12,180}$/D', $checkoutSessionId)) {
+                    av_auth_error(400, 'Nieprawidłowa sesja zakupu', 'Rozpocznij aktywację ponownie.');
+                }
+                $discordId = (string) ($profile['id'] ?? '');
+                if (!preg_match('/^[0-9]{17,20}$/D', $discordId) || !empty($profile['bot'])) {
+                    av_auth_error(400, 'Nieprawidłowe konto Discord', 'Zaloguj się swoim kontem Discord.');
+                }
+                $claim = $auth->randomToken(32);
+                $db->execute('DELETE FROM vault_oauth_claims WHERE expires_at < UTC_TIMESTAMP()');
+                $db->execute(
+                    'INSERT INTO vault_oauth_claims (token_hash, checkout_session_id, discord_user_id, expires_at) VALUES (?, ?, ?, ?)',
+                    [$auth->hashToken($claim), $checkoutSessionId, $discordId, gmdate('Y-m-d H:i:s', time() + 600)]
+                );
+                header('Referrer-Policy: no-referrer');
+                Http::redirect('https://n8n.miloszspyrka.pl/webhook/alpha-vault-claim?claim=' . rawurlencode($claim), 303);
+            }
             $role = $discord->checkRole($accessToken);
             $existing = $db->queryOne('SELECT * FROM users WHERE discord_id = ? LIMIT 1', [(string) $profile['id']]);
             $guard = new RoleGuard($config, $db, $discord);
