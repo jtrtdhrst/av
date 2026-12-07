@@ -2142,6 +2142,20 @@ try {
   });
   log('nagrania: brak linku → pole na link, bez fałszywego playera', recording.hasInput && !recording.fake, JSON.stringify(recording));
 
+  const academyRecordingsFixture = await page.evaluate(() => {
+    const saved = {
+      hadRecordings: Object.prototype.hasOwnProperty.call(AV.state, 'recordings'),
+      recordings: Array.isArray(AV.state.recordings)
+        ? AV.state.recordings.map((item) => ({ ...item }))
+        : AV.state.recordings
+    };
+    AV.state.recordings = [
+      { id: 'rec1', title: 'E2E local recording fixture', category: 'Poranna odprawa', meta: '', url: '' },
+      { id: 'rec-e2e-other', title: 'E2E other category fixture', category: 'Warsztat', meta: '', url: '' }
+    ];
+    AV.renderAcademy();
+    return saved;
+  });
   await page.click('#recCats [data-rcat="Poranna odprawa"]');
   const recFiltered = await page.locator('#recList .rec').count();
   await page.click('#recList .rec');
@@ -2154,6 +2168,12 @@ try {
   }));
   await page.evaluate(() => AV.closeModal());
   log('nagrania: kategorie i odtwarzanie z linku', recFiltered === 1 && recPlay.iframe && /youtube/.test(recPlay.url), `${recFiltered} w kategorii, iframe=${recPlay.iframe}`);
+  await page.evaluate((saved) => {
+    if (saved.hadRecordings) AV.state.recordings = saved.recordings;
+    else delete AV.state.recordings;
+    AV.saveNow();
+    AV.renderAcademy();
+  }, academyRecordingsFixture);
 
   const acadProgress = await page.evaluate(() => {
     const meta = AV.state.meta;
