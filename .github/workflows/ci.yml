@@ -237,6 +237,12 @@ jobs:
           CHROME_PATH: /usr/bin/google-chrome
         run: node tests/quotes-hidden-poll.e2e.mjs
 
+      - name: ACK-aware unload save browser regression
+        env:
+          APP_URL: http://127.0.0.1:4173
+          CHROME_PATH: /usr/bin/google-chrome
+        run: node tests/flush-noop.e2e.mjs
+
       - name: Concurrent shared-read browser regression
         env:
           APP_URL: http://127.0.0.1:4173
