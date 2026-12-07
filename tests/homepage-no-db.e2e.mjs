@@ -45,6 +45,15 @@ try {
   assert.match(homepage.headers.get('content-security-policy') || '', /default-src 'self'/);
   assert.equal(homepage.headers.get('x-frame-options'), 'DENY');
 
+  const quotes = await fetch(base + '/api/quotes?symbols=NOT_A_SYMBOL', {
+    headers: { Cookie: 'av_session=synthetic_invalid_session' },
+    signal: AbortSignal.timeout(2000)
+  });
+  assert.equal(quotes.status, 200, 'public quotes must work without MySQL');
+  assert.match(quotes.headers.get('content-type') || '', /application\/json/);
+  assert.equal(quotes.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await quotes.json(), { quotes: [], updatedAt: null, stale: true });
+
   const health = await fetch(base + '/api/health', { signal: AbortSignal.timeout(2000) });
   assert.equal(health.status, 500, 'authenticated/API bootstrap still fails closed without MySQL');
 
