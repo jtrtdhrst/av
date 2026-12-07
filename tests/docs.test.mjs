@@ -160,5 +160,10 @@ const indexPhp = read('public/index.php');
 check(indexPhp.includes("$path === '/regulamin'"), 'index.php: route /regulamin');
 check(indexPhp.includes("$path === '/polityka-prywatnosci'"), 'index.php: route /polityka-prywatnosci');
 
+const deploy = read('.github/workflows/deploy-alphavault.yml');
+check(/^on:\s*\n  workflow_run:\s*\n    workflows:\s*\n      - CI\s*\n    types:\s*\n      - completed\s*\n    branches:\s*\n      - main\s*$/m.test(deploy), 'deploy: completed CI workflow_run on main');
+check(/    if: >-\s*\n\s*\(github\.event_name == 'workflow_run'\s*\n\s*&& github\.event\.workflow_run\.conclusion == 'success'\s*\n\s*&& github\.event\.workflow_run\.event == 'push'\s*\n\s*&& github\.event\.workflow_run\.head_branch == 'main'\s*\n\s*&& github\.event\.workflow_run\.head_repository\.full_name == github\.repository\s*\n\s*&& vars\.DEPLOY_ENABLED == 'true'\)/.test(deploy), 'deploy: successful main push from this repo and DEPLOY_ENABLED');
+check(/^      - name: Verify production E2E\s*$/m.test(deploy), 'deploy: production E2E step');
+
 console.log('\n' + (failed === 0 ? 'Dokumentacja: all PASS' : 'Dokumentacja: ' + failed + ' FAIL'));
 if (failed > 0) process.exit(1);
