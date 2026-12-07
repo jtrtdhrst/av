@@ -21,45 +21,33 @@ try {
   await page.waitForFunction(() => window.AV?.ready === true, null, { timeout: 20000 });
 
   const offer = await page.evaluate(() => {
-    const purchase = document.querySelector('#auth .plan [data-buy="solo"]');
-    const demo = document.querySelector('#auth .plan [data-demo="solo"]');
+    const vault = document.querySelector('#auth .plan [data-buy="solo"]');
     const academy = document.querySelector('#auth .plan a[href="https://alphamoves.pl/"]');
     return {
-      purchase: purchase?.textContent.trim(),
-      demo: demo?.textContent.trim(),
-      academy: academy?.href,
+      vaultCta: vault?.textContent.trim(),
+      vaultPrice: vault?.closest('.plan')?.querySelector('.pr')?.textContent.trim(),
+      academyCta: academy?.textContent.trim(),
+      academyPrice: academy?.closest('.plan')?.querySelector('.pr')?.textContent.trim(),
+      academyHref: academy?.href,
+      accessTitle: document.querySelector('#auth .access-cta-heading strong')?.textContent.trim(),
+      accessPrice: document.querySelector('#auth .access-cta-heading small')?.textContent.trim(),
+      noPreviewButton: !document.querySelector('[data-demo]'),
+      noPreviewCopy: !document.body.textContent.includes('Podgląd planu · demo'),
       oldDisclaimer: document.body.textContent.includes('Te przyciski demo nie inicjują płatności'),
       oldQuestion: document.body.textContent.includes('Czym jest Akademia Alpha Moves?')
     };
   });
-  assert.match(offer.purchase, /Kup Alpha Vault/);
-  assert.equal(offer.demo, 'Podgląd planu · demo');
-  assert.equal(offer.academy, ACADEMY_URL);
+  assert.equal(offer.vaultCta, 'Zasubskrybuj Alpha Vault');
+  assert.match(offer.vaultPrice, /49 \$/);
+  assert.equal(offer.academyCta, 'Zasubskrybuj Akademię');
+  assert.match(offer.academyPrice, /250 \$/);
+  assert.equal(offer.academyHref, ACADEMY_URL);
+  assert.equal(offer.accessTitle, 'Uzyskaj dostęp');
+  assert.equal(offer.accessPrice, 'Akademia · 250 $ / miesiąc');
+  assert.equal(offer.noPreviewButton, true);
+  assert.equal(offer.noPreviewCopy, true);
   assert.equal(offer.oldDisclaimer, false);
   assert.equal(offer.oldQuestion, false);
-
-  await page.click('#auth [data-demo="solo"]');
-  assert.equal(await page.locator('#buyModeLabel').textContent(), 'Podgląd planu · demo');
-  assert.match(await page.locator('#buyIntro').textContent(), /Nie zawierasz subskrypcji/);
-  assert.equal(await page.locator('#buyGo').textContent(), 'Kontynuuj podgląd · demo');
-  assert.equal(await page.locator('#buyGo').isEnabled(), true);
-  assert.equal(await page.locator('#buyM [data-ck]:visible').count(), 0);
-  const stateBeforePreview = await page.evaluate(() => JSON.stringify({
-    subscription: AV.state.subscription,
-    entitlement: AV.api.me?.subscription ?? null,
-    authenticated: AV.api.authenticated
-  }));
-  await page.click('#buyGo');
-  assert.match(await page.locator('#gBody').textContent(), /Nie zawierasz subskrypcji/);
-  assert.match(await page.locator('#gBody').textContent(), /BingX/);
-  assert.equal(await page.locator('#activateDemo').count(), 0, 'preview must not offer activating a fake subscription');
-  const stateAfterPreview = await page.evaluate(() => JSON.stringify({
-    subscription: AV.state.subscription,
-    entitlement: AV.api.me?.subscription ?? null,
-    authenticated: AV.api.authenticated
-  }));
-  assert.equal(stateAfterPreview, stateBeforePreview, 'preview must not mutate subscription, entitlement or authentication');
-  await page.locator('[data-gclose]').last().click();
 
   await page.click('#auth [data-buy="solo"]');
   assert.equal(await page.locator('#buyModeLabel').textContent(), 'Zakup subskrypcji · Stripe');
@@ -85,7 +73,7 @@ try {
   await page.waitForTimeout(1000);
   assert.equal(attemptedUrl, CHECKOUT_URL, 'buy button must navigate to real customer-facing Stripe link');
   assert.deepEqual(pageErrors, [], 'no browser JavaScript errors');
-  console.log('PASS Stripe checkout CTA: verified link, three consents, demo isolation, academy redirect, no payment');
+  console.log('PASS subscription CTAs: Academy 250 USD, Vault 49 USD, no preview, Stripe consent gate, no payment');
 } finally {
   await browser.close();
 }
