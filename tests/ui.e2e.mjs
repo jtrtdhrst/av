@@ -223,7 +223,7 @@ try {
     'modal oferty pozostaje wyłącznie podglądem demo',
     demoOfferModal.visible
       && demoOfferModal.continueType === 'button'
-      && demoOfferModal.continueLabel.includes('Podgląd')
+      && demoOfferModal.continueLabel.toLowerCase().includes('podgląd')
       && demoOfferModal.continueLabel.includes('demo')
       && demoOfferModal.disclaimer.includes('nie inicjują płatności'),
     JSON.stringify(demoOfferModal)
@@ -248,12 +248,15 @@ try {
     AV.setPlan(false, true);
     return {
       hasAcademyAccess: AV.api.me?.subscription?.hasAcademyAccess === true,
-      academyVisible: getComputedStyle(document.querySelector('#akFull')).display !== 'none'
+      academyVisible: getComputedStyle(document.querySelector('#akFull')).display !== 'none',
+      panelAccess: AV.hasPanelAccess(),
+      consultationShortcutVisible: document.querySelector('#consultOpen').closest('.strip').style.display !== 'none'
     };
   });
   log(
-    'lokalna zmiana planu nie odblokowuje Akademii bez entitlementu',
-    !academyGate.hasAcademyAccess && !academyGate.academyVisible,
+    'lokalna zmiana planu nie odblokowuje Akademii, a skrót panelu zależy od dostępu panelowego',
+    !academyGate.hasAcademyAccess && !academyGate.academyVisible
+      && academyGate.panelAccess && academyGate.consultationShortcutVisible,
     JSON.stringify(academyGate)
   );
 
@@ -2059,6 +2062,7 @@ try {
         academyAccess: AV.api.me?.subscription?.hasAcademyAccess === true,
         academyVisible: getComputedStyle(document.querySelector('#akFull')).display !== 'none',
         upsellVisible: getComputedStyle(document.querySelector('#akUp')).display !== 'none',
+        consultationShortcutVisible: document.querySelector('#consultOpen').closest('.strip').style.display !== 'none',
         materialsCleared: AV.api.academyMaterials === null && AV.api.academyMaterialsLoaded === false,
         staleMaterialVisible: document.querySelector('#recList')?.textContent.includes('E2E nagranie z Discorda') || false
       };
@@ -2092,6 +2096,7 @@ try {
       && !academyAccessLoss.after.academyAccess
       && !academyAccessLoss.after.academyVisible
       && academyAccessLoss.after.upsellVisible
+      && academyAccessLoss.after.consultationShortcutVisible
       && academyAccessLoss.after.materialsCleared
       && !academyAccessLoss.after.staleMaterialVisible
       && academyAccessLoss.restored,

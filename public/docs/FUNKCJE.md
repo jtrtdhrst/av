@@ -209,11 +209,11 @@ Limity liczone są z **zamkniętych** transakcji. Silnik nie zna ruchów śródd
 
 | Funkcja | Stan | Opis |
 |---|---|---|
-| Harmonogram live'ów | ✅ | synchronizacja Discord Scheduled Events → `/api/events`; grupowanie po `Europe/Warsaw`, `DZIŚ`, wiele wydarzeń dnia; widok tygodnia i miesiąca z nawigacją poprzedni/następny/bieżący; kafelek miesiąca pokazuje godziny i nazwy wszystkich wydarzeń dnia także przy więcej niż 3 (bez zamiany listy na licznik); odświeżanie przy wejściu w Akademię i co 60 s, automatyczny rerender po zmianie dnia |
+| Harmonogram live'ów | ✅ | synchronizacja Discord Scheduled Events → `/api/events`; grupowanie po `Europe/Warsaw`, `DZIŚ`, wiele wydarzeń dnia; widok tygodnia i miesiąca z nawigacją poprzedni/następny/bieżący; kafelek miesiąca pokazuje godziny i nazwy wszystkich wydarzeń dnia także przy więcej niż 3 (bez zamiany listy na licznik); odświeżanie przy wejściu w Akademię i co 60 s, automatyczny rerender po zmianie dnia; pasek live/konsultacje na pulpicie jest dostępny dla kont z dostępem panelowym, również bez entitlementu Akademii |
 | Wydarzenia cykliczne | ✅ | wystąpienia z `recurrence_rule` (daily/weekly/monthly) są rozwijane do 31 dni wprzód z deduplikacją po nazwie i czasie; obsługiwany interwał, liczba wystąpień i data końca |
 | Najbliższy live (bez countdownu) | ✅ | wyłącznie z realnego wydarzenia `live`; karta ukryta, gdy brak wydarzenia |
 | Liczba zainteresowanych | ✅ | z `user_count`, jeśli Discord je zwróci; brak = pole puste |
-| Konsultacje 1:1 | ✅ | szczegóły najbliższego wydarzenia `consultation` w panelu pulpitu; bez wydarzenia pokazuje wyłącznie poprawną przyszłą rezerwację lokalną, wygasła/błędna pozostaje ukryta; prowadzący i czas trwania z danych wydarzenia |
+| Konsultacje 1:1 | ✅ | skrót pulpitu dostępny przy zaakceptowanej roli Discord lub entitlementcie Akademii; szczegóły najbliższego wydarzenia `consultation`; bez wydarzenia pokazuje wyłącznie poprawną przyszłą rezerwację lokalną, wygasła/błędna pozostaje ukryta; prowadzący i czas trwania z danych wydarzenia |
 | Ręczne przypisanie kategorii | ✅ | admin `live` / `consultation` / `unassigned`; pierwszeństwo nad regułami |
 | Puste pola | ✅ | brak tekstów zastępczych, brak domyślnego 20:00 |
 | Błąd synchronizacji | ✅ | ostatni dobry zestaw pozostaje; UI pokazuje stan „błąd synchronizacji” |

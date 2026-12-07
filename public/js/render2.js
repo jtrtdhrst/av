@@ -749,9 +749,10 @@
     AV.setText('#alphaTestScore', s.meta.alphaTestScore ? 'Wynik: ' + s.meta.alphaTestScore + ' z ' + AV.ALPHA_TEST.length : 'Test Tradera · Mini Gry');
 
     const hasAcademyAccess = AV.api.me?.subscription?.hasAcademyAccess === true;
+    const hasPanelAccess = AV.hasPanelAccess();
     AV.show('#akUp', !hasAcademyAccess);
     AV.show('#akFull', hasAcademyAccess);
-    $$('.strip').forEach((e) => e.style.display = hasAcademyAccess ? 'flex' : 'none');
+    $$('.strip').forEach((e) => e.style.display = hasPanelAccess ? 'flex' : 'none');
     const mb = $('.navg button[data-v="mentor"] .badge');
     if (mb) { mb.textContent = '3'; }
     if (AV.renderNavBadges) AV.renderNavBadges();

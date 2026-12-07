@@ -695,7 +695,7 @@ Zasady:
 - `AV.liveInfo()` - `liveNow` i pozostały czas (bez countdownu w UI).
 - `renderAcademy()` ustawia:
   - `#liveTitle`, `#liveWho`, `#liveWhen`, `#liveCd`,
-  - `#liveTop` oraz `#consultTopText` — etykietę globalnego skrótu konsultacji; skrót pozostaje dostępny również bez nadchodzącego wydarzenia,
+  - `#liveTop` oraz `#consultTopText` — etykietę globalnego paska live/konsultacji; pasek jest widoczny przy dostępie panelowym (rola community/Alpha lub Vault albo entitlement Akademii), także bez nadchodzącego wydarzenia,
   - `#acad` — widok tygodnia albo miesiąca; `#acadSeg` przełącza skalę, `[data-aw]` przesuwa okres, `#acadRange` pokazuje zakres,
   - `#liveJoin` jest widoczne przez cały czas, gdy wydarzenie ma link; `#liveJoinNote` nie pokazuje już godziny odblokowania,
   - `#liveRemMin` — 5/15/30/60 minut przypomnienia,
@@ -704,6 +704,7 @@ Zasady:
   - `#acadUpdated` — czas ostatniego sukcesu / „nieaktualne” / „błąd synchronizacji”,
   - `#adminEventsCard` — tylko dla admina i tylko gdy są `unassigned`.
 - Akademia nie zawiera osobnej karty konsultacji; jej karta live zajmuje pełną szerokość. Kliknięcie skrótu na pulpicie otwiera modal z limitem wykorzystania, szczegółami wydarzenia tylko wtedy, gdy są dostępne, przypomnieniami, rezerwacją i przejściem do Dziennika.
+- Pasek live/konsultacji na pulpicie zależy od `AV.hasPanelAccess()`, nie od entitlementu materiałów; użytkownik z zaakceptowaną rolą zachowuje te funkcje, a `#akFull` i endpoint materiałów pozostają za `hasAcademyAccess`.
 - Gdy brak przyszłego wydarzenia Discord, panel może pokazać wyłącznie poprawną, przyszłą rezerwację lokalną; nieprawidłowe i przeszłe rezerwacje pozostają ukryte. Wydarzenie Discord ma pierwszeństwo przed lokalnym wpisem.
 - Dni tygodnia: `PN WT ŚR CZW PT SB ND`; bieżący dzień: `· DZIŚ`.
 - Modal nagrania: wpis z Discord ma gotowy `discordUrl` i przycisk otwarcia wiadomości; lokalny wpis bez linku → pole `#recUrlInput` i zapis do `state.recordings[].url`; link YouTube → iframe w panelu, pozostałe → przycisk otwarcia.
@@ -950,7 +951,7 @@ narzędzi (79/46). `revision` jest deklaracją commita, nie atestacją kryptogra
 | Materiały Akademii | `tests/academy-materials.test.php` + `tests/api.e2e.mjs` | allowlista, kolejność weryfikacji, GET-only, backfill/checkpoint, status treści, keyset pagination, idempotencja, edycja, soft delete, błędy częściowe, entitlement nie-demo `full` niezależny od roli, brak klucza accessUntil/access_until = odmowa, jawne null = bezterminowość, aktywna data i błędne wartości | CI po zmianie |
 | Daty demo | `tests/demo-state.test.php` | przesunięcie fixture na dziś, idempotencja, plany jako punkt zaczepienia, błędne dane | 15/15 PASS |
 | API | `tests/api.e2e.mjs` | health, `/api/me` anonim/użytkownik z dostępem/użytkownik z sesją bez dostępu, `demoAllowed`, sesja, CSRF, walidacje stanu, panel access i materiały; `DELETE /api/state` wymaga sesji, akceptuje brak Origin, odrzuca zły Origin jako `403 bad_origin`, eksport i cleanup fixture; Oura, MCP, prop. Zewnętrzny claim/role nie ma testu aplikacyjnego; `DELETE /api/account` bez E2E | CI po zmianie |
-| UI | `tests/ui.e2e.mjs` | fail-closed bootstrap dla 401/offline bez wcześniejszej autoryzacji serwera; demo omija bramkę tylko przy `demoAllowed=true`; etykiety `Podgląd … · demo`, modal/przyciski nie inicjują transakcji (bez wniosków o stanie Stripe/n8n), live na pełną szerokość, konsultacje z focus trapem, widoki/trading/statystyki/Akademia, utrata entitlementu z pełnym odtworzeniem globals; mobile smoke 390×844; `#roleGate` z modalnym focus trapem, dostępną nazwą i dokładnym CTA `https://alphavault.pl/#/pulpit`; brak nieprzechwyconych wyjątków JS | CI po zmianie |
+| UI | `tests/ui.e2e.mjs` | fail-closed bootstrap dla 401/offline bez wcześniejszej autoryzacji serwera; demo omija bramkę tylko przy `demoAllowed=true`; etykiety `Podgląd … · demo`, modal/przyciski nie inicjują transakcji (bez wniosków o stanie Stripe/n8n), przycisk modalny ma jawne `type=button`; użytkownik z rolą bez entitlementu zachowuje skrót live/konsultacji, materiały Akademii są ukryte; live na pełną szerokość, konsultacje z focus trapem, widoki/trading/statystyki/Akademia, utrata entitlementu z pełnym odtworzeniem globals; mobile smoke 390×844; `#roleGate` z modalnym focus trapem, dostępną nazwą i dokładnym CTA `https://alphavault.pl/#/pulpit`; brak nieprzechwyconych wyjątków JS | CI po zmianie |
 | UI empty | `tests/ui-empty.e2e.mjs` | 15 scenariuszy: sukces z `[]`, brak karty konsultacji, skrót nadal dostępny, wygasła rezerwacja lokalna ukryta, brak fikcyjnych szczegółów | CI po zmianie |
 | PIT-38 | `tests/tax.e2e.mjs` | rok podatkowy, nadwyżka, neutrale/forex, CSV i PDF, wpłaty z kursem NBP, pomijanie zdarzeń bez daty/kursu/ujemnych, tekstowy carry, saldo konta, ostrzeżenie w UI | CI po zmianie |
 | PWA mobile | `tests/pwa.e2e.mjs` | manifest, SW, instalacja, powiadomienie, deep link, 10 s, push, offline, brak przepełnienia 15 widoków przy 390 i 1024 px | PASS |
