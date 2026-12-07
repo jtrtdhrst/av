@@ -206,4 +206,12 @@ jobs:
           test "$(curl -sS -o /dev/null -w '%{http_code}' --max-time 25 https://alphavault.pl/api/events)" = "401"
           curl -fsS --max-time 25 https://alphavault.pl/ -o /tmp/alphavault-index.html
           grep -qi "Alpha Vault" /tmp/alphavault-index.html
+          # Serving the public shell must bypass PHP while preserving the exact
+          # body and security headers; fail the release if Apache rewrite is off.
+          cmp -s public/index.static.html /tmp/alphavault-index.html
+          curl -fsSI --max-time 25 https://alphavault.pl/ -o /tmp/alphavault-shell-headers
+          grep -qi '^X-AlphaVault-Static-Shell: v1' /tmp/alphavault-shell-headers
+          grep -qi '^Cache-Control: no-store' /tmp/alphavault-shell-headers
+          grep -qi '^Content-Security-Policy:' /tmp/alphavault-shell-headers
+          grep -qi '^Strict-Transport-Security:' /tmp/alphavault-shell-headers
           echo "Production E2E verification passed."
