@@ -107,6 +107,9 @@ jobs:
           }
           JSON
 
+      - name: Public homepage without MySQL connection
+        run: node tests/homepage-no-db.e2e.mjs
+
       - name: Apply database schema
         env:
           ALPHA_VAULT_CONFIG: tests/config.test.json
