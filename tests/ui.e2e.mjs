@@ -86,6 +86,149 @@ try {
   await page.goto('/', { waitUntil: 'load' });
   await page.waitForFunction(() => window.AV && AV.ready);
   log('UI start', await page.locator('#auth').isVisible(), 'ekran logowania');
+  const failedAuthStates = await page.evaluate(async () => {
+    const execute = async (mode) => {
+      const saved = {
+        api: { ...AV.api },
+        state: AV.state,
+        currentUserId: AV.currentUserId,
+        apiFetch: AV.apiFetch,
+        fetch: window.fetch,
+        authClass: document.getElementById('auth').className,
+        expiredClass: document.getElementById('expired').className,
+        gateClass: document.getElementById('roleGate').className
+      };
+      let outcome;
+      try {
+        window.fetch = mode === '401'
+          ? async () => new Response('{}', { status: 401, headers: { 'Content-Type': 'application/json' } })
+          : async () => { throw new TypeError('offline_fixture'); };
+        const result = await AV.bootstrap();
+        outcome = {
+          result,
+          authenticated: AV.api.authenticated,
+          serverAuthorized: AV.api.serverAuthorized,
+          gateVisible: document.getElementById('roleGate').classList.contains('on'),
+          authVisible: !document.getElementById('auth').classList.contains('hide'),
+          appInert: document.querySelector('.app').hasAttribute('inert')
+        };
+      } finally {
+        window.fetch = saved.fetch;
+        AV.apiFetch = saved.apiFetch;
+        Object.keys(AV.api).forEach((key) => delete AV.api[key]);
+        Object.assign(AV.api, saved.api);
+        AV.state = saved.state;
+        AV.currentUserId = saved.currentUserId;
+        document.getElementById('auth').className = saved.authClass;
+        document.getElementById('expired').className = saved.expiredClass;
+        document.getElementById('roleGate').className = saved.gateClass;
+        AV.syncSessionExportLinks();
+        AV.renderAll();
+        AV.syncShellInert(true);
+        outcome = {
+          ...outcome,
+          globalsRestored: AV.apiFetch === saved.apiFetch
+            && window.fetch === saved.fetch
+            && AV.currentUserId === saved.currentUserId
+            && Object.keys(AV.api).length === Object.keys(saved.api).length
+            && Object.keys(saved.api).every((key) => AV.api[key] === saved.api[key])
+        };
+      }
+      return outcome;
+    };
+    return {
+      unauthorized: await execute('401'),
+      offline: await execute('offline')
+    };
+  });
+  log(
+    'bootstrap zamyka panel przy 401 i nie przyznaje dostępu offline bez autoryzacji serwera',
+    failedAuthStates.unauthorized.result.denied
+      && !failedAuthStates.unauthorized.authenticated
+      && !failedAuthStates.unauthorized.serverAuthorized
+      && failedAuthStates.unauthorized.gateVisible
+      && failedAuthStates.unauthorized.appInert
+      && failedAuthStates.offline.result.offline
+      && failedAuthStates.offline.result.authenticated === false
+      && !failedAuthStates.offline.authenticated
+      && !failedAuthStates.offline.serverAuthorized
+      && failedAuthStates.offline.authVisible
+      && failedAuthStates.offline.appInert
+      && failedAuthStates.unauthorized.globalsRestored
+      && failedAuthStates.offline.globalsRestored,
+    JSON.stringify(failedAuthStates)
+  );
+  const demoAccessPolicy = await page.evaluate(() => {
+    const original = AV.api.demoAllowed;
+    try {
+      AV.api.demoAllowed = true;
+      const allowed = AV.hasPanelAccess({ isDemo: true, subscription: { roleVerified: false, hasAcademyAccess: false } });
+      AV.api.demoAllowed = false;
+      const denied = AV.hasPanelAccess({ isDemo: true, subscription: { roleVerified: false, hasAcademyAccess: false } });
+      return { serverFlag: original, allowedWhenEnabled: allowed, deniedWhenDisabled: denied };
+    } finally {
+      AV.api.demoAllowed = original;
+    }
+  });
+  log(
+    'demo omija bramkę wyłącznie przy demoAllowed=true',
+    typeof demoAccessPolicy.serverFlag === 'boolean'
+      && demoAccessPolicy.allowedWhenEnabled
+      && !demoAccessPolicy.deniedWhenDisabled,
+    JSON.stringify(demoAccessPolicy)
+  );
+  const unauthenticatedExports = await page.evaluate(() => ({
+    sessionAuthenticated: AV.api.sessionAuthenticated,
+    links: Array.from(document.querySelectorAll('[data-session-export]')).map((link) => ({
+      id: link.id,
+      hidden: link.hidden
+    }))
+  }));
+  log(
+    'linki eksportu są ukryte bez aktywnej sesji',
+    unauthenticatedExports.sessionAuthenticated === false
+      && unauthenticatedExports.links.length > 0
+      && unauthenticatedExports.links.every((link) => link.hidden),
+    JSON.stringify(unauthenticatedExports)
+  );
+  const demoOfferCopy = await page.evaluate(() => {
+    const buttons = Array.from(document.querySelectorAll('#auth .plan button[data-buy]'));
+    const disclaimer = Array.from(document.querySelectorAll('#auth .auth-box .dim'))
+      .find((el) => el.textContent.includes('przyciski demo'))?.textContent.trim() || '';
+    return {
+      labels: buttons.map((button) => ({
+        plan: button.dataset.buy,
+        text: button.textContent.trim(),
+        type: button.type,
+        visible: button.getClientRects().length > 0 && getComputedStyle(button).display !== 'none'
+      })),
+      disclaimer
+    };
+  });
+  log(
+    'oferty logowania są jawnie oznaczone jako podgląd demo i bez płatności',
+    demoOfferCopy.labels.length === 2
+      && demoOfferCopy.labels.every((item) => item.visible && item.type === 'button' && item.text.includes('Podgląd') && item.text.includes('demo'))
+      && demoOfferCopy.disclaimer.includes('nie inicjują płatności'),
+    JSON.stringify(demoOfferCopy)
+  );
+  await page.click('#auth [data-buy="solo"]');
+  const demoOfferModal = await page.evaluate(() => ({
+    visible: document.getElementById('buyM')?.classList.contains('on') || false,
+    continueLabel: document.getElementById('buyGo')?.textContent.trim() || '',
+    continueType: document.getElementById('buyGo')?.type || '',
+    disclaimer: document.querySelector('#buyM .dim')?.textContent.trim() || ''
+  }));
+  log(
+    'modal oferty pozostaje wyłącznie podglądem demo',
+    demoOfferModal.visible
+      && demoOfferModal.continueType === 'button'
+      && demoOfferModal.continueLabel.toLowerCase().includes('podgląd')
+      && demoOfferModal.continueLabel.includes('demo')
+      && demoOfferModal.disclaimer.includes('nie inicjują płatności'),
+    JSON.stringify(demoOfferModal)
+  );
+  await page.evaluate(() => document.querySelector('#buyM [data-close="buyM"]')?.click());
 
   await page.click('#enter');
   await page.waitForSelector('#demoEnter');
@@ -101,6 +244,21 @@ try {
   await page.evaluate(() => { AV.schedulePush = () => {}; });
   log('logowanie demo + sesja', await page.locator('#auth').evaluate((el) => el.classList.contains('hide')), 'cookie + sesja');
   log('start: jedno zapytanie o notowania', quoteRequests <= 1, quoteRequests + ' requestów');
+  const academyGate = await page.evaluate(() => {
+    AV.setPlan(false, true);
+    return {
+      hasAcademyAccess: AV.api.me?.subscription?.hasAcademyAccess === true,
+      academyVisible: getComputedStyle(document.querySelector('#akFull')).display !== 'none',
+      panelAccess: AV.hasPanelAccess(),
+      consultationShortcutVisible: document.querySelector('#consultOpen').closest('.strip').style.display !== 'none'
+    };
+  });
+  log(
+    'lokalna zmiana planu nie odblokowuje Akademii, a skrót panelu zależy od dostępu panelowego',
+    !academyGate.hasAcademyAccess && !academyGate.academyVisible
+      && academyGate.panelAccess && academyGate.consultationShortcutVisible,
+    JSON.stringify(academyGate)
+  );
 
   // linki prawne w modalu Akademii oraz na ekranach wygaśnięcia i braku roli
   await page.evaluate(() => document.querySelector('[data-doc="ak"]').click());
@@ -108,9 +266,15 @@ try {
   const docLinks = await page.evaluate(() => ({
     privacy: !!document.querySelector('#docB a[href="/polityka-prywatnosci"]'),
     terms: !!document.querySelector('#docB a[href="/regulamin"]'),
-    contact: !!document.querySelector('#docB a[href^="mailto:kontakt@alphamoves.pl"]')
+    contact: !!document.querySelector('#docB a[href^="mailto:kontakt@alphamoves.pl"]'),
+    demoPreviewLabel: document.querySelector('#docB button[data-buy="full"]')?.textContent.trim() || ''
   }));
   log('modal Akademii: linki prawne', docLinks.privacy && docLinks.terms && docLinks.contact, JSON.stringify(docLinks));
+  log(
+    'przycisk oferty w opisie Akademii oznacza podgląd demo',
+    docLinks.demoPreviewLabel.includes('Podgląd') && docLinks.demoPreviewLabel.includes('demo'),
+    docLinks.demoPreviewLabel
+  );
   await page.evaluate(() => document.querySelector('#docM [data-close]').click());
   const gateLinks = await page.evaluate(() => ({
     expired: !!document.querySelector('#expired a[href="/polityka-prywatnosci"]') && !!document.querySelector('#expired a[href="/regulamin"]'),
@@ -1792,6 +1956,23 @@ try {
     JSON.stringify(accountCleanup));
 
   // akademia
+  const academyUiFixture = await page.evaluate(() => {
+    const saved = { me: AV.api.me, plan: AV.state.subscription.plan, isDemo: AV.state.user.isDemo };
+    AV.api.me = {
+      ...(saved.me || {}),
+      isDemo: false,
+      subscription: {
+        ...(saved.me?.subscription || {}),
+        plan: 'full',
+        accessUntil: null,
+        hasAcademyAccess: true
+      }
+    };
+    AV.state.subscription.plan = 'full';
+    AV.state.user.isDemo = false;
+    AV.renderAcademy();
+    return saved;
+  });
   await page.click('.navg button[data-v="akad"]');
   const liveJoinState = await page.evaluate(() => ({
     href: document.querySelector('#liveJoin')?.getAttribute('href') || '',
@@ -1814,7 +1995,10 @@ try {
   const materialLoaded = await page.evaluate(async () => {
     const meBefore = AV.api.me;
     const planBefore = AV.state.subscription.plan;
-    AV.api.me = Object.assign({}, AV.api.me || {}, { isDemo: false });
+    AV.api.me = Object.assign({}, AV.api.me || {}, {
+      isDemo: false,
+      subscription: { ...(AV.api.me?.subscription || {}), hasAcademyAccess: true }
+    });
     AV.state.subscription.plan = 'full';
     const ok = await AV.loadAcademyMaterials();
     AV.api.me = meBefore;
@@ -1836,6 +2020,112 @@ try {
       && materialView.id.startsWith('discord-') && /discord\.com\/channels\//.test(materialModal.link),
     JSON.stringify({ materialLoaded, materialView, materialModal }));
 
+  const academyAccessLoss = await page.evaluate(async () => {
+    const saved = {
+      api: { ...AV.api },
+      state: AV.state,
+      stateUser: { ...AV.state.user },
+      stateSubscription: { ...AV.state.subscription },
+      currentUserId: AV.currentUserId,
+      apiFetch: AV.apiFetch
+    };
+    let outcome;
+    try {
+      const academyUser = {
+        ...(saved.api.me || {}),
+        isDemo: false,
+        subscription: {
+          ...(saved.api.me?.subscription || {}),
+          plan: 'full',
+          roleVerified: true,
+          accessUntil: null,
+          hasAcademyAccess: true
+        }
+      };
+      AV.api.authenticated = true;
+      AV.api.serverAuthorized = true;
+      AV.api.sessionAuthenticated = true;
+      AV.api.me = academyUser;
+      AV.state.user.isDemo = false;
+      AV.state.subscription.plan = 'full';
+      AV.api.academyMaterialsLoaded = true;
+      AV.renderAcademy();
+      const before = {
+        academyAccess: AV.api.me.subscription.hasAcademyAccess === true,
+        academyVisible: getComputedStyle(document.querySelector('#akFull')).display !== 'none',
+        cachedItemCount: AV.api.academyMaterials?.items?.length || 0,
+        staleMaterialVisible: document.querySelector('#recList')?.textContent.includes('E2E nagranie z Discorda') || false
+      };
+      const roleOnlyUser = {
+        ...academyUser,
+        subscription: {
+          ...academyUser.subscription,
+          plan: 'solo',
+          hasAcademyAccess: false
+        }
+      };
+      AV.apiFetch = async (url) => {
+        if (url !== '/api/me') throw new Error('unexpected_test_request');
+        return new Response(JSON.stringify({
+          authenticated: true,
+          roleCheckConfigured: true,
+          demoAllowed: false,
+          user: roleOnlyUser
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      };
+      const checkAccessResult = await AV.checkAccess();
+      const academyVisibleBeforePlanChange = getComputedStyle(document.querySelector('#akFull')).display !== 'none';
+      AV.setPlan(false, true);
+      const after = {
+        checkAccessResult,
+        academyAccess: AV.api.me?.subscription?.hasAcademyAccess === true,
+        panelAccess: AV.hasPanelAccess() === true,
+        academyVisible: academyVisibleBeforePlanChange,
+        academyGatedAfterPlanChange: getComputedStyle(document.querySelector('#akFull')).display === 'none',
+        upsellVisible: getComputedStyle(document.querySelector('#akUp')).display !== 'none',
+        consultationShortcutVisible: getComputedStyle(document.querySelector('#consultOpen').closest('.strip')).display !== 'none',
+        materialsCleared: AV.api.academyMaterials === null && AV.api.academyMaterialsLoaded === false,
+        staleMaterialVisible: document.querySelector('#recList')?.textContent.includes('E2E nagranie z Discorda') || false
+      };
+      outcome = { before, after };
+    } finally {
+      AV.apiFetch = saved.apiFetch;
+      Object.keys(AV.api).forEach((key) => delete AV.api[key]);
+      Object.assign(AV.api, saved.api);
+      AV.state = saved.state;
+      AV.state.user = saved.stateUser;
+      AV.state.subscription = saved.stateSubscription;
+      AV.currentUserId = saved.currentUserId;
+      AV.syncSessionExportLinks();
+      AV.renderAcademy();
+      outcome.restored = AV.apiFetch === saved.apiFetch
+        && AV.currentUserId === saved.currentUserId
+        && Object.keys(AV.api).length === Object.keys(saved.api).length
+        && Object.keys(saved.api).every((key) => AV.api[key] === saved.api[key])
+        && JSON.stringify(AV.state.user) === JSON.stringify(saved.stateUser)
+        && JSON.stringify(AV.state.subscription) === JSON.stringify(saved.stateSubscription);
+    }
+    return outcome;
+  });
+  log(
+    'utrata server hasAcademyAccess ukrywa Akademię, ale plan lokalny zachowuje akcje panelu',
+    academyAccessLoss.before.academyAccess
+      && academyAccessLoss.before.academyVisible
+      && academyAccessLoss.before.cachedItemCount > 0
+      && academyAccessLoss.before.staleMaterialVisible
+      && academyAccessLoss.after.checkAccessResult
+      && !academyAccessLoss.after.academyAccess
+      && academyAccessLoss.after.panelAccess
+      && !academyAccessLoss.after.academyVisible
+      && academyAccessLoss.after.academyGatedAfterPlanChange
+      && academyAccessLoss.after.upsellVisible
+      && academyAccessLoss.after.consultationShortcutVisible
+      && academyAccessLoss.after.materialsCleared
+      && !academyAccessLoss.after.staleMaterialVisible
+      && academyAccessLoss.restored,
+    JSON.stringify(academyAccessLoss)
+  );
+
   academyMaterialItems = [];
   await page.evaluate(() => { AV.api.academyMaterials = null; AV.renderAcademy(); });
 
@@ -1852,6 +2142,20 @@ try {
   });
   log('nagrania: brak linku → pole na link, bez fałszywego playera', recording.hasInput && !recording.fake, JSON.stringify(recording));
 
+  const academyRecordingsFixture = await page.evaluate(() => {
+    const saved = {
+      hadRecordings: Object.prototype.hasOwnProperty.call(AV.state, 'recordings'),
+      recordings: Array.isArray(AV.state.recordings)
+        ? AV.state.recordings.map((item) => ({ ...item }))
+        : AV.state.recordings
+    };
+    AV.state.recordings = [
+      { id: 'rec1', title: 'E2E local recording fixture', category: 'Poranna odprawa', meta: '', url: '' },
+      { id: 'rec-e2e-other', title: 'E2E other category fixture', category: 'Warsztat', meta: '', url: '' }
+    ];
+    AV.renderAcademy();
+    return saved;
+  });
   await page.click('#recCats [data-rcat="Poranna odprawa"]');
   const recFiltered = await page.locator('#recList .rec').count();
   await page.click('#recList .rec');
@@ -1864,6 +2168,12 @@ try {
   }));
   await page.evaluate(() => AV.closeModal());
   log('nagrania: kategorie i odtwarzanie z linku', recFiltered === 1 && recPlay.iframe && /youtube/.test(recPlay.url), `${recFiltered} w kategorii, iframe=${recPlay.iframe}`);
+  await page.evaluate((saved) => {
+    if (saved.hadRecordings) AV.state.recordings = saved.recordings;
+    else delete AV.state.recordings;
+    AV.saveNow();
+    AV.renderAcademy();
+  }, academyRecordingsFixture);
 
   const acadProgress = await page.evaluate(() => {
     const meta = AV.state.meta;
@@ -1991,7 +2301,12 @@ try {
   log('akademia: słownik z wyszukiwaniem', materials.total === materials.glossary && materials.filtered === 1, `${materials.total} pojęć, filtr=${materials.filtered}`);
   log('akademia: Alpha Testy zapisują wynik', materials.score === 6 && /6 \/ 6/.test(materials.result), JSON.stringify({ score: materials.score, result: materials.result }));
   log('akademia: złote zasady bezpieczeństwa', materials.rules === 8, materials.rules + ' zasad');
-
+  await page.evaluate((saved) => {
+    AV.api.me = saved.me;
+    AV.state.subscription.plan = saved.plan;
+    AV.state.user.isDemo = saved.isDemo;
+    AV.renderAcademy();
+  }, academyUiFixture);
   const emptyJournal = await page.evaluate(() => {
     const backup = AV.state.trades;
     AV.state.trades = [];
@@ -3287,32 +3602,95 @@ try {
   await page.evaluate(() => AV.showView('pulpit'));
 
   // bramka roli: pełnoekranowa blokada panelu
-  await page.evaluate(() => window.AV.showAccessGate('Brak aktywnej roli Alpha.'));
+  await page.evaluate(() => {
+    document.getElementById('roleGate').classList.add('on');
+    AV.syncShellInert(true);
+  });
   const gateVisible = await page.locator('#roleGate').isVisible();
   const gateZ = await page.locator('#roleGate').evaluate((el) => Number(getComputedStyle(el).zIndex));
   const roleGateA11y = await page.evaluate(async () => {
+    const gate = document.getElementById('roleGate');
     const btn = document.getElementById('roleRecheck');
     const original = AV.apiFetch;
+    const savedApi = { ...AV.api };
     let calls = 0;
-    AV.apiFetch = async () => {
-      calls++;
-      return new Response(JSON.stringify({ authenticated: false }), { status: 200, headers: { 'Content-Type': 'application/json' } });
-    };
-    btn.click();
-    await new Promise((resolve) => setTimeout(resolve, 80));
-    AV.apiFetch = original;
-    return {
-      calls,
-      disabled: btn.disabled,
-      gateButtons: document.querySelectorAll('#roleGate button').length,
-      roleCheckIds: document.querySelectorAll('#roleCheck').length,
-      appInert: document.querySelector('.app').hasAttribute('inert')
-    };
+    let result;
+    try {
+      AV.apiFetch = async () => {
+        calls++;
+        return new Response(JSON.stringify({ authenticated: false }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      };
+      btn.click();
+      await new Promise((resolve) => setTimeout(resolve, 80));
+      result = {
+        calls,
+        disabled: btn.disabled,
+        gateButtons: document.querySelectorAll('#roleGate button').length,
+        roleCheckIds: document.querySelectorAll('#roleCheck').length,
+        appInert: document.querySelector('.app').hasAttribute('inert'),
+        dialogRole: gate.getAttribute('role'),
+        ariaModal: gate.getAttribute('aria-modal'),
+        labelledBy: gate.getAttribute('aria-labelledby'),
+        labelledByResolves: !!document.getElementById(gate.getAttribute('aria-labelledby')),
+        accessibleName: document.getElementById(gate.getAttribute('aria-labelledby'))?.textContent.trim() || '',
+        academyCtaHref: gate.querySelector('a[href="https://alphavault.pl/#/pulpit"]')?.getAttribute('href') || null,
+        policyCopy: gate.innerText.replace(/\s+/g, ' ').trim()
+      };
+    } finally {
+      AV.apiFetch = original;
+      Object.assign(AV.api, savedApi);
+      AV.syncSessionExportLinks();
+    }
+    return result;
   });
+  const gateFocusables = await page.locator('#roleGate').evaluate((gate) =>
+    Array.from(gate.querySelectorAll('a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])'))
+      .filter((el) => el.offsetParent !== null && !el.closest('[inert]'))
+      .map((el) => ({ id: el.id, href: el.getAttribute('href') }))
+  );
+  await page.locator('#roleGate').evaluate((gate) => {
+    const first = Array.from(gate.querySelectorAll('a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])'))
+      .filter((el) => el.offsetParent !== null && !el.closest('[inert]'))[0];
+    first?.focus();
+  });
+  await page.keyboard.press('Shift+Tab');
+  const gateShiftTabTrapped = await page.locator('#roleGate').evaluate((gate) =>
+    document.activeElement === Array.from(gate.querySelectorAll('a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])'))
+      .filter((el) => el.offsetParent !== null && !el.closest('[inert]')).at(-1)
+  );
+  await page.keyboard.press('Tab');
+  const gateTabTrapped = await page.locator('#roleGate').evaluate((gate) =>
+    document.activeElement === Array.from(gate.querySelectorAll('a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])'))
+      .filter((el) => el.offsetParent !== null && !el.closest('[inert]'))[0]
+  );
+  await page.keyboard.press('Escape');
+  const gateEscapeBlocked = await page.locator('#roleGate').evaluate((gate) => gate.classList.contains('on'));
   log('bramka roli blokuje panel', gateVisible && gateZ >= 150 && roleGateA11y.appInert, 'z-index ' + gateZ);
   log('bramka roli: przycisk ponownego sprawdzenia ma unikalny identyfikator i działa',
     roleGateA11y.calls === 1 && !roleGateA11y.disabled && roleGateA11y.gateButtons === 2 && roleGateA11y.roleCheckIds === 1,
     JSON.stringify(roleGateA11y));
+  log('bramka dostępu: CTA prowadzi pod dokładny URL i wyjaśnia obie ścieżki dostępu',
+    roleGateA11y.academyCtaHref === 'https://alphavault.pl/#/pulpit'
+      && roleGateA11y.policyCopy.includes('Dostęp do panelu wymaga zaakceptowanej roli dostępu na Discordzie (community lub Alpha Vault) albo aktywnego dostępu do Akademii.'),
+    JSON.stringify({ academyCtaHref: roleGateA11y.academyCtaHref, policyCopy: roleGateA11y.policyCopy }));
+  log('bramka roli ma semantykę modalnego dialogu i dostępną nazwę',
+    roleGateA11y.dialogRole === 'dialog'
+      && roleGateA11y.ariaModal === 'true'
+      && !!roleGateA11y.labelledBy
+      && roleGateA11y.labelledByResolves
+      && !!roleGateA11y.accessibleName,
+    JSON.stringify({
+      role: roleGateA11y.dialogRole,
+      ariaModal: roleGateA11y.ariaModal,
+      labelledBy: roleGateA11y.labelledBy,
+      labelledByResolves: roleGateA11y.labelledByResolves,
+      accessibleName: roleGateA11y.accessibleName
+    }));
+  log(
+    'bramka roli utrzymuje fokus w dialogu i nie zamyka się klawiszem Escape',
+    gateFocusables.length > 3 && gateShiftTabTrapped && gateTabTrapped && gateEscapeBlocked,
+    JSON.stringify({ gateFocusables, gateShiftTabTrapped, gateTabTrapped, gateEscapeBlocked })
+  );
   await page.evaluate(() => {
     document.getElementById('roleGate').classList.remove('on');
     AV.syncShellInert();
@@ -3332,12 +3710,22 @@ try {
   const cacheAfterLogout = await page.evaluate((marker) => ({
     body: document.body.innerText.includes(marker),
     state: JSON.stringify(window.AV?.state || {}).includes(marker),
-    keys: Object.keys(localStorage).filter((key) => key.startsWith('alphavault.'))
+    keys: Object.keys(localStorage).filter((key) => key.startsWith('alphavault.')),
+    sessionAuthenticated: AV.api.sessionAuthenticated,
+    exportLinks: Array.from(document.querySelectorAll('[data-session-export]')).map((link) => ({
+      id: link.id,
+      hidden: link.hidden
+    }))
   }), leakMarker);
   log('wylogowanie', await page.locator('#auth').isVisible());
   log('wylogowanie czyści prywatny cache', !cacheAfterLogout.body && !cacheAfterLogout.state
     && !cacheAfterLogout.keys.some((key) => key.startsWith('alphavault.state.v2') || key.startsWith('alphavault.state.v3')),
     JSON.stringify(cacheAfterLogout.keys));
+  log('wylogowanie ukrywa linki eksportu sesyjnego',
+    cacheAfterLogout.sessionAuthenticated === false
+      && cacheAfterLogout.exportLinks.length > 0
+      && cacheAfterLogout.exportLinks.every((link) => link.hidden),
+    JSON.stringify(cacheAfterLogout.exportLinks));
   log('ui: brak nieprzechwyconych wyjątków JavaScript', pageErrors.length === 0, JSON.stringify(pageErrors.slice(0, 2)));
 } catch (err) {
   console.error('\nFAIL  test przerwany:', err.message);

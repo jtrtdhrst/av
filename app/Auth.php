@@ -203,10 +203,33 @@ final class Auth
 
     public function requireAuth(?array $user): array
     {
+        $user = $this->requireSession($user);
+        if (!$this->hasPanelAccess($user)) {
+            Http::json([
+                'error' => 'access_denied',
+                'message' => 'Dostęp do panelu wymaga zweryfikowanej roli dostępu na Discordzie lub aktywnego dostępu do Akademii.',
+            ], 403);
+        }
+        return $user;
+    }
+
+    public function requireSession(?array $user): array
+    {
         if ($user === null) {
             Http::json(['error' => 'unauthorized', 'message' => 'Zaloguj się przez Discord.'], 401);
         }
         return $user;
+    }
+
+    public function hasPanelAccess(array $user): bool
+    {
+        $isDemo = !empty($user['isDemo']) || !empty($user['is_demo']);
+        if ($isDemo) {
+            return $this->config->allowDemoLogin;
+        }
+        return !empty($user['roleVerified'])
+            || !empty($user['role_verified'])
+            || AcademyMaterials::hasAcademyEntitlement($user);
     }
 
     public function destroySession(): void
@@ -232,6 +255,7 @@ final class Auth
             'accessUntil' => $until,
             'expired' => $expired,
             'roleVerified' => (bool) ($user['roleVerified'] ?? false),
+            'hasAcademyAccess' => AcademyMaterials::hasAcademyEntitlement($user),
         ];
     }
 

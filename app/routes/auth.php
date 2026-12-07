@@ -47,7 +47,7 @@ function av_cleanup_demo_users(Db $db, int $keepId): void
     }
 }
 
-function av_upsert_discord_user(Config $config, Db $db, array $profile, bool $roleVerified): array
+function av_upsert_discord_user(Config $config, Db $db, array $profile, ?bool $roleVerified): array
 {
     $existing = $db->queryOne('SELECT * FROM users WHERE discord_id = ? LIMIT 1', [(string) $profile['id']]);
     $trialUntil = null;
@@ -62,7 +62,7 @@ function av_upsert_discord_user(Config $config, Db $db, array $profile, bool $ro
                 $profile['global_name'] ?? null,
                 $profile['avatar_url'] ?? $existing['avatar_url'],
                 $profile['email'] ?? $existing['email'],
-                $roleVerified ? 1 : (int) ($existing['role_verified'] ?? 0),
+                $roleVerified === null ? (int) ($existing['role_verified'] ?? 0) : (int) $roleVerified,
                 (int) $existing['id'],
             ]
         );
@@ -79,7 +79,7 @@ function av_upsert_discord_user(Config $config, Db $db, array $profile, bool $ro
             $profile['email'] ?? null,
             $config->discord['defaultPlan'],
             $trialUntil,
-            $roleVerified ? 1 : 0,
+            (int) ($roleVerified ?? false),
         ]
     );
     return $db->queryOne('SELECT * FROM users WHERE id = ?', [$db->lastInsertId()]) ?? [];
@@ -182,23 +182,39 @@ function av_handle_auth(Config $config, Db $db, Auth $auth, Discord $discord, ?a
             $guard = new RoleGuard($config, $db, $discord);
             $decision = $guard->loginDecision($existing, $role);
             if (!$decision['allow']) {
+                if (
+                    in_array($decision['status'], ['missing', 'not_member'], true)
+                    && $existing !== null
+                    && !empty($existing['id'])
+                ) {
+                    $guard->revokeMissingRole(
+                        (int) $existing['id'],
+                        (string) $profile['id'],
+                        $decision['reason']
+                    );
+                }
                 $auth->audit(null, 'login.denied', [
                     'reason' => $decision['reason'],
                     'status' => $decision['status'],
                     'discordId' => (string) $profile['id'],
                 ]);
                 if ($decision['http'] === 403) {
-                    av_auth_error(403, 'Brak dostępu do Alpha Vault', $decision['reason'], (string) ($role['detail'] ?? ''));
+                    Http::accessDeniedPage();
                 }
                 av_auth_error(503, 'Nie udało się sprawdzić roli', $decision['reason']);
             }
-            $dbUser = av_upsert_discord_user($config, $db, $profile, (bool) $role['ok']);
+            $roleVerified = (($role['status'] ?? '') === 'ok' || (bool) ($role['ok'] ?? false))
+                ? true
+                : (in_array(($role['status'] ?? ''), ['missing', 'not_member'], true) ? false : null);
+            $dbUser = av_upsert_discord_user($config, $db, $profile, $roleVerified);
             if (empty($dbUser['id'])) {
                 av_auth_error(500, 'Błąd konta', 'Nie udało się utworzyć konta użytkownika.');
             }
             try {
-                if ($role['ok']) {
+                if ($roleVerified === true) {
                     $guard->markVerified((int) $dbUser['id']);
+                } elseif ($roleVerified === false) {
+                    $guard->markMissing((int) $dbUser['id']);
                 } else {
                     $guard->markTransient((int) $dbUser['id'], $decision['reason']);
                 }
@@ -209,7 +225,7 @@ function av_handle_auth(Config $config, Db $db, Auth $auth, Discord $discord, ?a
             $session = $auth->createSession((int) $dbUser['id'], (bool) $row['remember']);
             $auth->setSessionCookie($session);
             $auth->audit((int) $dbUser['id'], 'login.discord', [
-                'roleVerified' => (bool) $role['ok'],
+                'roleVerified' => $roleVerified === true,
                 'roleStatus' => (string) ($role['status'] ?? ''),
                 'grace' => $decision['grace'],
             ]);
@@ -265,10 +281,7 @@ function av_handle_auth(Config $config, Db $db, Auth $auth, Discord $discord, ?a
         }
 
         if (preg_match('#^/auth/wearables/(oura)/start$#', $path, $matches) && $method === 'GET') {
-            $current = $user;
-            if ($current === null) {
-                av_auth_error(401, 'Zaloguj się', 'Połączenie urządzenia wymaga zalogowania do Alpha Vault.');
-            }
+            $current = $auth->requireAuth($user);
             $auth->rateLimit('wearables-start', 30, 60000);
             try {
                 $wearables = new Wearables($config, $db, $auth);
@@ -283,10 +296,7 @@ function av_handle_auth(Config $config, Db $db, Auth $auth, Discord $discord, ?a
         }
 
         if (preg_match('#^/auth/wearables/(oura)/callback$#', $path, $matches) && $method === 'GET') {
-            $current = $user;
-            if ($current === null) {
-                av_auth_error(401, 'Sesja wygasła', 'Zaloguj się ponownie i połącz urządzenie.');
-            }
+            $current = $auth->requireAuth($user);
             $provider = $matches[1];
             if (isset($_GET['error'])) {
                 $auth->audit((int) $current['id'], 'wearables.cancelled', ['provider' => $provider, 'error' => (string) $_GET['error']]);

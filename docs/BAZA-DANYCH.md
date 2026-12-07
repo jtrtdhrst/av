@@ -42,6 +42,8 @@ Schemat: `db/schema.sql`. Migracja: `php app/db/migrate.php`.
 | `exchange_imports` | deduplikacja transakcji po `(user_id, provider, external_id)` |
 | `exchange_sync_runs` | historia synchronizacji integracji (fetched/imported/error) |
 | `exchange_sync_state` | stan schedulera integracji (ostatnia próba/sukces, liczniki) |
+| `vault_oauth_claims` | jednorazowe powiązanie claimu OAuth z sesją checkout i Discord ID; `token_hash CHAR(64)` PK, `checkout_session_id`, `discord_user_id`, `created_at`, `expires_at` |
+| `vault_role_commands` | replay ledger poleceń Vault JWT; `token_id_sha256 CHAR(64)` PK, `discord_user_id`, `action`, `created_at`, `expires_at` |
 
 ## Stan JSON
 
@@ -92,6 +94,7 @@ Dokument zawiera m.in. `prop.challenges` (konfiguracje challenge'ów) i `prop.se
 1. Odczytaj schemat przez MySQL MCP / `SHOW CREATE TABLE`.
 2. Dodaj nowy plik `db/migrations/RRRRMMDD_nazwa.sql` (idempotentny) i, dla nowych instalacji, uzupełnij `db/schema.sql`.
    Migracja `20261126_academy_materials_grouping.sql` dodaje wersję grupowania i pola normalizacji oraz dopuszcza brak osobnej wiadomości opisu.
+   Migracje `20261206_vault_oauth_claims.sql` i `20261206_vault_role_commands.sql` tworzą odpowiednio magazyn jednorazowych claimów OAuth oraz rejestr użytych poleceń Vault z indeksami wygaśnięcia.
 3. Przed destrukcyjną zmianą: backup i zgoda.
 4. Zastosuj `php app/db/migrate.php`. Runner najpierw wykonuje `db/schema.sql` (z `ensureColumn`/`ensureIndex` dla nowych kolumn istniejących tabel), a potem wszystkie nieaplikowane pliki z `db/migrations/` i zapisuje wersje w `schema_migrations`.
 5. Ponowne uruchomienie jest bezpieczne — zastosowane wersje są pomijane.

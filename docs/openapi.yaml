@@ -3,17 +3,28 @@ info:
   title: Alpha Vault API
   version: 4.2.0
   description: |
-    API panelu Alpha Vault. Uwierzytelnianie przez sesję w cookie HttpOnly
-    ustawianą po logowaniu Discord OAuth2 lub w trybie demo.
+    API panelu Alpha Vault. Uwierzytelnianie panelu przez sesję w cookie HttpOnly
+    ustawianą po logowaniu Discord OAuth2 lub w trybie demo. Dostęp biznesowy
+    wymaga zaakceptowanej roli community/Alpha lub Vault albo aktywnego entitlementu
+    Akademii (konto nie-demo, plan full, jawne accessUntil=null lub aktywny do końca dnia UTC).
+    Ogólna odmowa panelu to 403 access_denied. GET /api/me/export,
+    DELETE /api/account i DELETE /api/state wymagają tylko sesji.
+    Przy mutacjach brak Origin jest akceptowany; podany, niezgodny Origin daje
+    403 bad_origin. Endpointy aktywacji/roli Vault są częścią tego API:
+    claim consume używa jednorazowego dowodu, a role execute wymaga Bearer JWT.
+    Zewnętrzna automatyzacja musi niezależnie zweryfikować status Stripe;
+    konfiguracja i gotowość n8n/Stripe nie są potwierdzane przez tę specyfikację.
+    Weryfikacja roli Discord akceptuje skonfigurowaną rolę community/Alpha
+    lub Vault na skonfigurowanym serwerze.
     Stan aplikacji jest dokumentem JSON zapisywanym w MySQL z optymistyczną rewizją.
   contact:
     name: Alpha Moves
     url: https://www.alphamoves.pl
 servers:
   - url: http://127.0.0.1:4173
-    description: Lokalny
-  - url: https://vault.alphamoves.pl
-    description: Produkcja (przykład)
+    description: Lokalny development
+  - url: https://alphavault.pl
+    description: Produkcja
 tags:
   - name: Auth
   - name: API
@@ -41,18 +52,25 @@ paths:
     get:
       tags: [API]
       summary: Profil zalogowanego użytkownika lub stan anonimowy
+      description: Anonim i użytkownik z dostępem otrzymują 200; aktywna sesja bez zaakceptowanej roli i entitlementu zwraca 403 access_denied z authenticated=true. Dla zalogowanego użytkownika `user.subscription.hasAcademyAccess` jest wyliczanym po stronie serwera entitlementem Akademii, niezależnym od `roleVerified`. Wymaga konta nie-demo, planu `full` oraz jawnego `accessUntil=null` albo daty aktywnej do końca wskazanego dnia UTC włącznie; brak klucza accessUntil/access_until nie przyznaje dostępu, a entitlement wygasa o 00:00 UTC następnego dnia.
       responses:
         '200':
-          description: Zawsze 200; pole authenticated mówi o sesji
+          description: Anonim albo użytkownik z aktywnym dostępem panelowym; pole authenticated mówi o sesji
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Me'
+        '403':
+          description: Aktywna sesja bez zaakceptowanej roli i entitlementu (`error=access_denied`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /api/state:
     get:
       tags: [API]
       summary: Pobierz stan użytkownika
-      description: Historyczny mojibake (UTF-8 odczytany jako Windows-1250) jest naprawiany przed odpowiedzią i zapisywany z powrotem do MySQL z podniesieniem rewizji, jeśli stan się zmienił. Poprawne znaki pozostają bez zmian.
+      description: Wymaga sesji i zaakceptowanej roli Discord albo aktywnego entitlementu Akademii; bez sesji 401, bez obu uprawnień 403 access_denied. Historyczny mojibake (UTF-8 odczytany jako Windows-1250) jest naprawiany przed odpowiedzią i zapisywany z powrotem do MySQL z podniesieniem rewizji, jeśli stan się zmienił. Poprawne znaki pozostają bez zmian.
       security: [{ cookieAuth: [] }]
       responses:
         '200':
@@ -63,6 +81,15 @@ paths:
                 $ref: '#/components/schemas/StateEnvelope'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Brak zaakceptowanej roli i aktywnego entitlementu Akademii (`error=access_denied`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: access_denied
+                message: Brak aktywnego dostępu do panelu.
     put:
       tags: [API]
       summary: Zapisz cały stan po walidacji przejścia transakcji (optymistyczna rewizja)
@@ -86,7 +113,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          description: Złe Origin (CSRF) lub próba zmiany wykonania/identyfikatora zewnętrznego transakcji importowanej
+          description: Brak zaakceptowanej roli i entitlementu (`access_denied`), podany niezgodny Origin (`bad_origin`) albo próba zmiany wykonania/identyfikatora zewnętrznego transakcji importowanej. Brak Origin jest akceptowany.
           content:
             application/json:
               schema:
@@ -113,13 +140,20 @@ paths:
           description: Rate limit
     delete:
       tags: [API]
-      summary: Wyczyść stan (konto zostaje)
+      summary: Wyczyść stan (wymaga wyłącznie sesji; konto zostaje)
+      description: Wymaga aktywnej sesji, ale nie roli ani entitlementu panelu. Brak Origin jest akceptowany; podany niezgodny Origin zwraca 403 bad_origin.
       security: [{ cookieAuth: [] }]
       responses:
         '200':
           description: Wyczyszczono
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Podany Origin jest niezgodny (`error=bad_origin`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /api/connections:
     get:
       tags: [API]
@@ -224,7 +258,8 @@ paths:
   /api/me/export:
     get:
       tags: [API]
-      summary: Eksport JSON (attachment)
+      summary: Eksport JSON (wymaga wyłącznie sesji)
+      description: Dostępne dla aktywnej sesji także bez zaakceptowanej roli community/Alpha lub Vault oraz bez entitlementu panelu, aby zachować prawo do przenoszenia danych.
       security: [{ cookieAuth: [] }]
       responses:
         '200':
@@ -233,16 +268,25 @@ paths:
             application/json:
               schema:
                 type: object
+        '401':
+          $ref: '#/components/responses/Unauthorized'
   /api/account:
     delete:
       tags: [API]
-      summary: Usuń konto i wszystkie dane
+      summary: Usuń konto i wszystkie dane (wymaga wyłącznie sesji)
+      description: Wymaga aktywnej sesji, ale nie roli ani entitlementu panelu. Brak Origin jest akceptowany; podany niezgodny Origin zwraca 403 bad_origin.
       security: [{ cookieAuth: [] }]
       responses:
         '200':
           description: Usunięto
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Podany Origin jest niezgodny (`error=bad_origin`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /auth/discord:
     get:
       tags: [Auth]
@@ -254,6 +298,12 @@ paths:
             type: string
             enum: ['0', '1']
             default: '1'
+        - name: activate
+          in: query
+          description: Opcjonalny identyfikator Stripe Checkout Session do uruchomienia ścieżki claim; nie przyznaje samodzielnie dostępu do panelu ani roli.
+          schema:
+            type: string
+            pattern: '^cs_live_[A-Za-z0-9]{12,180}$'
       responses:
         '302':
           description: Przekierowanie do Discord
@@ -286,7 +336,10 @@ paths:
         '400':
           description: Zły lub wygasły state
         '403':
-          description: Brak wymaganej roli/członkostwa
+          description: Brak zaakceptowanej roli community/Alpha lub Vault oraz aktywnego entitlementu Akademii; strona HTML odmowy dostępu
+          content:
+            text/html:
+              schema: { type: string }
         '502':
           description: Błąd Discorda
   /auth/demo:
@@ -322,6 +375,62 @@ paths:
           description: Demo wyłączone
         '429':
           description: Rate limit
+  /auth/wearables/oura/start:
+    get:
+      tags: [Auth]
+      summary: Rozpocznij OAuth2 Oura
+      description: Wymaga sesji oraz dostępu do panelu (zaakceptowana rola community/Alpha lub Vault albo aktywny entitlement Akademii).
+      security: [{ cookieAuth: [] }]
+      responses:
+        '302':
+          description: Przekierowanie do autoryzacji Oura
+          headers:
+            Location:
+              schema: { type: string, format: uri }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Brak dostępu do panelu (`error=access_denied`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Rate limit
+        '503':
+          description: Brak konfiguracji Oura
+  /auth/wearables/oura/callback:
+    get:
+      tags: [Auth]
+      summary: Callback OAuth2 Oura
+      description: Wymaga aktywnej sesji i dostępu do panelu; state jest jednorazowy i przypisany do użytkownika.
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - name: code
+          in: query
+          schema: { type: string }
+        - name: state
+          in: query
+          schema: { type: string }
+        - name: error
+          in: query
+          schema: { type: string }
+      responses:
+        '302':
+          description: Połączenie zakończone; przekierowanie do widoku urządzeń
+          headers:
+            Location:
+              schema: { type: string }
+        '400':
+          description: Brak poprawnego state/kodu albo autoryzacja Oura została anulowana
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Brak dostępu do panelu (`error=access_denied`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /auth/logout:
     post:
       tags: [Auth]
@@ -431,7 +540,7 @@ paths:
     get:
       tags: [API]
       summary: Stronicowany odczyt materiałów Akademii
-      description: Wymaga sesji i aktywnego planu full z potwierdzoną rolą. Nie uruchamia synchronizacji.
+      description: Wymaga sesji i aktywnego entitlementu Akademii: konto nie-demo, plan full, accessUntil null albo aktywne do końca dnia UTC. Nie wymaga roli dostępu Discord. Gdy ogólny dostęp do panelu jest poprawny, ale brak entitlementu Akademii, zwraca 403 forbidden; ogólna odmowa panelu to 403 access_denied. Nie uruchamia synchronizacji.
       security:
         - cookieAuth: []
       parameters:
@@ -527,7 +636,22 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          description: Brak aktywnego entitlementu Akademii
+          description: Brak entitlementu Akademii (`error=forbidden`) albo odmowa ogólnego dostępu do panelu (`error=access_denied`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                academyEntitlementRequired:
+                  summary: Brak entitlementu Akademii przy dostępie do panelu
+                  value:
+                    error: forbidden
+                    message: Wymagany jest aktywny entitlement Akademii.
+                panelAccessDenied:
+                  summary: Brak obu uprawnień panelu
+                  value:
+                    error: access_denied
+                    message: Brak aktywnego dostępu do panelu.
         '405':
           description: Dozwolona jest wyłącznie metoda GET
   /api/macro-events:
@@ -655,12 +779,79 @@ paths:
         '409':
           description: Propozycja wygasła lub została rozstrzygnięta
 
+  /api/vault/claim/consume:
+    post:
+      tags: [API]
+      summary: Jednorazowe zużycie dowodu claim OAuth Vault
+      description: Wymienia niejawny, jednorazowy dowód claim na identyfikator Stripe Checkout Session i Discord user ID. Nie przyznaje sesji panelu ani roli Discord.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [claim]
+              properties:
+                claim:
+                  type: string
+                  minLength: 40
+                  maxLength: 90
+      responses:
+        '200':
+          description: Dowód wykorzystany; zwraca skojarzoną sesję Checkout i Discord user ID
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [checkoutSessionId, discordUserId]
+                properties:
+                  checkoutSessionId: { type: string }
+                  discordUserId: { type: string }
+        '403':
+          description: Dowód nieprawidłowy, wygasły lub już wykorzystany
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/vault/role/execute:
+    post:
+      tags: [API]
+      summary: Wykonanie autoryzowanej zmiany roli Vault
+      description: Wymaga krótkotrwałego Bearer JWT RS256 ze zweryfikowanym zakresem operacji. Operacja dotyczy wyłącznie roli Vault `1579120001934172300`; writer ma stały identyfikator, więc samo nadpisanie `DISCORD_VAULT_ACCESS_ROLE_ID` nie zmienia obsługiwanej roli. Po zmianie rola jest odczytywana ponownie. Integracja wywołująca endpoint musi niezależnie zweryfikować status płatności Stripe.
+      security:
+        - vaultRoleBearer: []
+      responses:
+        '200':
+          description: Zmiana wykonana i zweryfikowana
+        '403':
+          description: Nieprawidłowe lub nieautoryzowane JWT (`invalid_role_authorization`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Powtórzone polecenie (`role_command_replay`) lub użytkownik nie należy do serwera (`member_not_joined`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '502':
+          description: Błąd zmiany roli lub jej odczytu weryfikacyjnego
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
 components:
   securitySchemes:
     cookieAuth:
       type: apiKey
       in: cookie
       name: av_session
+    vaultRoleBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
   responses:
     Unauthorized:
       description: Brak sesji
@@ -762,11 +953,13 @@ components:
         stale: { type: boolean }
     Subscription:
       type: object
+      required: [plan, accessUntil, expired, roleVerified, hasAcademyAccess]
       properties:
-        plan: { type: string, enum: [solo, full] }
-        accessUntil: { type: [string, 'null'], format: date }
-        expired: { type: boolean }
-        roleVerified: { type: boolean }
+        plan: { type: string, enum: [solo, full], description: Plan full jest wymagany dla entitlementu Akademii. }
+        accessUntil: { type: [string, 'null'], format: date, description: Data jest aktywna do 23:59:59 UTC włącznie; null oznacza brak daty końcowej. }
+        expired: { type: boolean, description: Informuje wyłącznie, czy accessUntil minął; null oznacza false i to pole samo nie określa entitlementu Akademii. }
+        roleVerified: { type: boolean, description: Wynik weryfikacji co najmniej jednej skonfigurowanej roli Discord (community/Alpha lub Vault); false nie oznacza odmowy panelu, jeśli aktywny jest entitlement Akademii. }
+        hasAcademyAccess: { type: boolean, description: Wartość wyliczana po stronie serwera. true wyłącznie dla konta nie-demo z planem full oraz accessUntil równym null albo poprawną datą YYYY-MM-DD, aktywną do 23:59:59 UTC włącznie. false od 00:00 UTC następnego dnia, dla kont demo, planu innego niż full lub niepoprawnej daty. Niezależna od roleVerified; opisuje entitlement Akademii, nie łączny dostęp do panelu. }
     User:
       type: object
       properties:
@@ -789,7 +982,11 @@ components:
         demoAllowed: { type: boolean }
         db: { type: string }
         user:
-          $ref: '#/components/schemas/User'
+          oneOf:
+            - $ref: '#/components/schemas/User'
+            - type: 'null'
+        error: { type: string, enum: [access_denied] }
+        message: { type: string }
     StateEnvelope:
       type: object
       properties:

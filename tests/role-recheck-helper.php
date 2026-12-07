@@ -20,10 +20,16 @@ function out(array $data): never
 $command = (string) ($argv[1] ?? '');
 $discordId = (string) ($argv[2] ?? 'role-e2e-user');
 $token = (string) ($argv[3] ?? 'role-e2e-token');
+$seedScenario = (string) ($argv[4] ?? 'role_only');
 
 $findUser = static fn (): ?array => $db->queryOne('SELECT * FROM users WHERE discord_id = ? LIMIT 1', [$discordId]);
 
 if ($command === 'seed') {
+    [$plan, $accessUntil] = match ($seedScenario) {
+        'role_only' => ['solo', null],
+        'academy_active' => ['full', null],
+        default => throw new RuntimeException('invalid_fixture_scenario'),
+    };
     $existing = $findUser();
     if ($existing !== null) {
         $db->execute('DELETE FROM sessions WHERE user_id = ?', [(int) $existing['id']]);
@@ -33,8 +39,8 @@ if ($command === 'seed') {
     }
     $db->execute(
         "INSERT INTO users (discord_id, username, global_name, is_demo, plan, access_until, role_verified, role_checked_at, role_check_status, last_login_at)
-         VALUES (?, 'Role E2E', 'Role E2E', 0, 'full', NULL, 1, DATE_SUB(UTC_TIMESTAMP(), INTERVAL 600 SECOND), 'ok', UTC_TIMESTAMP())",
-        [$discordId]
+         VALUES (?, 'Role E2E', 'Role E2E', 0, ?, ?, 1, DATE_SUB(UTC_TIMESTAMP(), INTERVAL 600 SECOND), 'ok', UTC_TIMESTAMP())",
+        [$discordId, $plan, $accessUntil]
     );
     $userId = $db->lastInsertId();
     $db->execute(
@@ -50,6 +56,19 @@ if ($command === 'expire') {
         'UPDATE users SET role_checked_at = DATE_SUB(UTC_TIMESTAMP(), INTERVAL 600 SECOND) WHERE discord_id = ?',
         [$discordId]
     );
+    out(['ok' => true]);
+}
+
+if ($command === 'revoke_missing_role') {
+    $user = $findUser();
+    if ($user === null || (int) ($user['is_demo'] ?? 1) !== 0) {
+        throw new RuntimeException('missing_role_fixture_not_found_or_demo');
+    }
+    if (\AlphaVault\AcademyMaterials::hasAcademyEntitlement($user)) {
+        throw new RuntimeException('missing_role_fixture_has_academy_access');
+    }
+    $guard = new \AlphaVault\RoleGuard($config, $db, new \AlphaVault\Discord($config));
+    $guard->revokeMissingRole((int) $user['id'], $discordId, 'E2E confirmed missing role');
     out(['ok' => true]);
 }
 

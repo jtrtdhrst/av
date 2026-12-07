@@ -189,7 +189,6 @@ function av_handle_api(Config $config, Db $db, Auth $auth, ?array $user, string 
         }
 
         if ($path === '/api/me' && $method === 'GET') {
-            $events = new DiscordEvents($config, $db);
             $base = [
                 'authenticated' => $user !== null,
                 'discordConfigured' => $config->discordConfigured,
@@ -198,13 +197,24 @@ function av_handle_api(Config $config, Db $db, Auth $auth, ?array $user, string 
                 'roleRecheckSeconds' => (int) $config->discord['roleRecheckSeconds'],
                 'eventsConfigured' => $config->eventsConfigured,
                 'demoAllowed' => $config->allowDemoLogin,
-                'isAdmin' => $events->isAdmin($user),
                 'db' => $config->db['database'],
             ];
             if ($user === null) {
-                Http::json($base);
+                Http::json([...$base, 'isAdmin' => false]);
             }
-            Http::json([...$base, 'user' => $auth->publicUser($user)]);
+            if (!$auth->hasPanelAccess($user)) {
+                Http::json([
+                    'authenticated' => true,
+                    'error' => 'access_denied',
+                    'message' => 'Dostęp do panelu wymaga zaakceptowanej roli dostępu na Discordzie lub aktywnego dostępu do Akademii.',
+                ], 403);
+            }
+            $events = new DiscordEvents($config, $db);
+            Http::json([
+                ...$base,
+                'isAdmin' => $events->isAdmin($user),
+                'user' => $auth->publicUser($user),
+            ]);
         }
 
         if ($path === '/api/quotes' && $method === 'GET') {
@@ -458,7 +468,7 @@ function av_handle_api(Config $config, Db $db, Auth $auth, ?array $user, string 
         }
 
         if ($path === '/api/state' && $method === 'DELETE') {
-            $current = $auth->requireAuth($user);
+            $current = $auth->requireSession($user);
             $auth->requireSameOrigin();
             $db->execute('DELETE FROM user_states WHERE user_id = ?', [$current['id']]);
             $auth->audit((int) $current['id'], 'state.delete');
@@ -466,7 +476,7 @@ function av_handle_api(Config $config, Db $db, Auth $auth, ?array $user, string 
         }
 
         if ($path === '/api/account' && $method === 'DELETE') {
-            $current = $auth->requireAuth($user);
+            $current = $auth->requireSession($user);
             $auth->requireSameOrigin();
             $auth->audit((int) $current['id'], 'account.delete', ['demo' => (bool) $current['isDemo']]);
             $auth->destroySession();
@@ -478,7 +488,7 @@ function av_handle_api(Config $config, Db $db, Auth $auth, ?array $user, string 
         }
 
         if ($path === '/api/me/export' && $method === 'GET') {
-            $current = $auth->requireAuth($user);
+            $current = $auth->requireSession($user);
             $row = $db->queryOne('SELECT state, revision, updated_at FROM user_states WHERE user_id = ?', [$current['id']]);
             $state = $row !== null ? json_decode((string) $row['state'], true) : null;
             $payload = [

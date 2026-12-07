@@ -2287,14 +2287,21 @@
   };
 
   AV.loadAcademyMaterials = async () => {
-    if (!AV.api.online || !AV.api.authenticated || AV.api.me?.isDemo || AV.state?.subscription?.plan !== 'full') {
+    if (!AV.api.online || !AV.api.authenticated) {
       AV.api.academyMaterials = null;
       AV.api.academyMaterialsLoaded = false;
       return false;
     }
+    if (AV.api.me?.subscription?.hasAcademyAccess !== true) {
+      AV.revokeAcademyAccess();
+      return false;
+    }
     try {
       const res = await AV.apiFetch('/api/academy/materials?limit=50');
-      if (!res.ok) return false;
+      if (!res.ok) {
+        if (res.status === 403) AV.revokeAcademyAccess();
+        return false;
+      }
       const data = await res.json();
       AV.api.academyMaterials = data && Array.isArray(data.items) ? data : { items: [], nextCursor: null, sync: null };
       AV.api.academyMaterialsLoaded = true;
@@ -2793,7 +2800,6 @@
       } });
     });
     $('#dlAll')?.addEventListener('click', () => AV.downloadAll());
-    $('#downloadDataExpired')?.addEventListener('click', () => AV.downloadAll());
     $('#deleteAcc')?.addEventListener('click', () => {
       const demo = !!AV.api.me?.isDemo;
       AV.confirm({
@@ -2991,7 +2997,7 @@
     $('#buyGo')?.addEventListener('click', () => {
       if ($('#buyGo').disabled) return;
       const plan = AV.buyPlan || 'full';
-      AV.openModal('<div class="eyebrow">Płatność · tryb demo</div><h1 style="font-size:26px;margin-top:6px">Stripe nie jest podłączony</h1><p class="mut" style="margin-top:10px;line-height:1.6">W tym podglądzie nie pobieramy prawdziwej płatności. Możesz aktywować plan demonstracyjnie, żeby sprawdzić cały panel.</p><div style="display:flex;gap:10px;justify-content:flex-end;margin-top:22px"><button class="btn g" data-gclose>Anuluj</button><button class="btn p" id="activateDemo">Aktywuj plan demo</button></div>', { maxWidth: '520px' });
+        AV.openModal('<div class="eyebrow">Podgląd planu · demo</div><h1 style="font-size:26px;margin-top:6px">Podgląd planu</h1><p class="mut" style="margin-top:10px;line-height:1.6">Te przyciski demo nie inicjują płatności ani nie wysyłają e-maila potwierdzającego. Możesz aktywować plan demonstracyjnie, żeby sprawdzić panel.</p><div style="display:flex;gap:10px;justify-content:flex-end;margin-top:22px"><button class="btn g" data-gclose>Anuluj</button><button class="btn p" id="activateDemo">Aktywuj plan demo</button></div>', { maxWidth: '520px' });
       $('#activateDemo').onclick = () => {
         AV.state.subscription.plan = plan;
         AV.state.subscription.expired = false;
@@ -3132,16 +3138,21 @@
 
   /* ---------- init ---------- */
   AV.init = async () => {
-    AV.state = AV.load();
+    AV.state = AV.buildEmpty();
     const boot = await AV.bootstrap();
-    AV.state = AV.state || AV.load();
+    AV.state = AV.state || AV.buildEmpty();
     const hadLocalSession = AV.hasLocalSession();
     if (boot.authenticated) $('#auth').classList.add('hide');
     else if (boot.denied) $('#auth').classList.add('hide');
-    else if (boot.offline && AV.isLoggedIn()) $('#auth').classList.add('hide');
+    else if (
+      boot.offline
+      && boot.authenticated === true
+      && AV.api.serverAuthorized === true
+      && AV.isLoggedIn()
+    ) $('#auth').classList.add('hide');
     else if (AV.api.online && hadLocalSession) {
       $('#auth').classList.add('hide');
-      AV.showAccessGate('Sesja wygasła. Zaloguj się ponownie — dostęp wymaga aktywnej roli Alpha.');
+      AV.showAccessGate(AV.SESSION_EXPIRED_MESSAGE);
     } else $('#auth').classList.remove('hide');
     AV.enhanceA11y();
     AV.syncShellInert(true);
@@ -3152,14 +3163,18 @@
         const res = await AV.apiFetch('/api/me');
         if (res.ok) {
           const me = await res.json();
-          if (me.authenticated && (me.user?.isDemo || !me.roleCheckConfigured || me.user?.subscription?.roleVerified)) {
+          AV.api.online = true;
+          AV.api.sessionAuthenticated = !!me.authenticated;
+          AV.api.demoAllowed = !!me.demoAllowed;
+          AV.syncSessionExportLinks?.();
+          if (me.authenticated && AV.hasPanelAccess(me.user)) {
             location.reload();
             return;
           }
         }
         AV.setText('#roleGateMsg', res.status === 401
           ? 'Sesja wygasła. Zaloguj się ponownie przyciskiem powyżej.'
-          : 'Nadal brak aktywnej roli Alpha. Sprawdź rolę na Discordzie i spróbuj ponownie za chwilę.');
+          : 'Nadal nie wykryto zaakceptowanej roli dostępu na Discordzie ani aktywnego dostępu do Akademii. Sprawdź konto i spróbuj ponownie za chwilę.');
       } catch {
         AV.setText('#roleGateMsg', 'Brak połączenia z serwerem. Spróbuj ponownie za chwilę.');
       } finally {

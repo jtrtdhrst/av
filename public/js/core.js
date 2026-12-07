@@ -132,6 +132,24 @@
     const gateShown = !!gate && gate.classList.contains('on');
     const expiredShown = !!expired && expired.classList.contains('on');
     const blocked = authShown || gateShown || expiredShown;
+    const modalLayers = AV.$$('.modal');
+    if (gateShown) {
+      const activeDynamicModal = AV.$('#gModal');
+      if (activeDynamicModal?.classList.contains('on') && AV.closeModal) AV.closeModal();
+      modalLayers.forEach((modal) => {
+        modal.classList.remove('on');
+        modal.setAttribute('inert', '');
+        modal.setAttribute('aria-hidden', 'true');
+        modal.dataset.roleGateBlocked = 'true';
+      });
+    } else {
+      modalLayers.forEach((modal) => {
+        if (modal.dataset.roleGateBlocked !== 'true') return;
+        modal.removeAttribute('inert');
+        modal.removeAttribute('aria-hidden');
+        delete modal.dataset.roleGateBlocked;
+      });
+    }
     [document.querySelector('.app'), AV.$('#mw'), AV.$('#pro')].forEach((el) => {
       if (!el) return;
       el.toggleAttribute('inert', blocked);
@@ -220,6 +238,34 @@
       if (el.classList.contains('chip') && !AV.isInteractiveChip(el)) return;
       e.preventDefault();
       el.click();
+    });
+    document.addEventListener('keydown', (e) => {
+      const gate = AV.$('#roleGate');
+      if (!gate?.classList.contains('on')) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        return;
+      }
+      if (e.key !== 'Tab') return;
+      const focusables = AV.$$('a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])', gate)
+        .filter((el) => el.offsetParent !== null && !el.closest('[inert]'));
+      if (!focusables.length) {
+        e.preventDefault();
+        gate.focus();
+        return;
+      }
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      if (!gate.contains(document.activeElement)) {
+        e.preventDefault();
+        (e.shiftKey ? last : first).focus();
+      } else if (e.shiftKey && (document.activeElement === first || document.activeElement === gate)) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && (document.activeElement === last || document.activeElement === gate)) {
+        e.preventDefault();
+        first.focus();
+      }
     });
     document.addEventListener('click', (e) => {
       if (!e.target.closest('.chip,[data-setting],#remember,#qaG div,#buyM [data-ck],.mclose,#accents .sw,#clList .cl,#gp .gp')) return;

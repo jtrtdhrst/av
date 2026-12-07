@@ -39,13 +39,18 @@ narzędzia i publiczne `GET /health` opisuje [MCP.md](MCP.md). Pole health
    Authorization: Bearer <access_token>
    ```
 
-7. Brak członkostwa lub roli → HTTP 403, bez sesji.
-8. Chwilowy błąd Discord (429 po 3 próbach, 5xx, timeout): konto już zweryfikowane (`role_verified=1`) dostaje sesję z grace; nowe konto → HTTP 503 z prośbą o ponowną próbę.
-9. Sukces → upsert `users`, sesja w MySQL, cookie `av_session`, redirect `/#/pulpit`.
+7. Dostęp do panelu w modelu produktu przyznaje zaakceptowana rola Discord (community/Alpha albo Vault) **lub** aktywny entitlement Akademii: konto nie-demo, plan `full`, `accessUntil=null` albo data aktywna do końca dnia UTC.
+8. Brak roli/członkostwa sam w sobie nie odmawia dostępu użytkownikowi z entitlementem. Brak obu warunków → callback logowania pokazuje stronę odmowy HTTP 403; API biznesowe zwraca `403 access_denied`.
+9. Chwilowy błąd Discord (429 po 3 próbach, 5xx, timeout): konto już zweryfikowane (`role_verified=1`) dostaje sesję z grace; aktywny entitlement działa niezależnie od sprawdzenia roli. Bez wcześniejszego potwierdzenia roli i bez entitlementu nowe konto → HTTP 503 z prośbą o ponowną próbę.
+10. Sukces → upsert `users`, sesja w MySQL, cookie `av_session`, redirect `/#/pulpit`.
+
+CTA do panelu wskazuje dokładnie `https://alphavault.pl/#/pulpit`. To adres pulpitu, nie checkout. Obecny modal i przyciski są demonstracyjne i nie inicjują transakcji; ich zachowanie nie określa konfiguracji zewnętrznego Stripe ani n8n.
 
 ### 2.2. Weryfikacja roli
 
-Wymagane są `DISCORD_GUILD_ID` i `DISCORD_REQUIRED_ROLE_ID`. Backend **fail closed**: brak konfiguracji oznacza odmowę dostępu.
+`DISCORD_GUILD_ID` oraz co najmniej jeden z `DISCORD_REQUIRED_ROLE_ID` (community/Alpha) i `DISCORD_VAULT_ACCESS_ROLE_ID` (Vault) konfiguruje ścieżkę dostępu rolą. Logowanie i cykliczny recheck porównują role członka serwera z tymi skonfigurowanymi identyfikatorami. Brak konfiguracji roli działa fail closed dla tej ścieżki, ale nie unieważnia aktywnego entitlementu Akademii.
+
+`DISCORD_VAULT_ACCESS_ROLE_ID` domyślnie wskazuje `1579120001934172300`. Writer roli Vault obsługuje wyłącznie ten identyfikator, dlatego samo nadpisanie zmiennej nie zmienia ograniczenia writer'a.
 
 Logowanie sprawdza rolę tokenem użytkownika (`guilds.members.read`). Cykliczna weryfikacja aktywnych sesji (co 5 min) używa `DISCORD_BOT_TOKEN`:
 
@@ -54,7 +59,9 @@ GET https://discord.com/api/v10/guilds/{DISCORD_GUILD_ID}/members/{user_id}
 Authorization: Bot <DISCORD_BOT_TOKEN>
 ```
 
-Brak roli lub członkostwa usuwa wszystkie sesje użytkownika (`access.role_revoked`). Błąd Discorda nie odbiera dostępu osobom już zweryfikowanym. Szczegóły: [DISCORD.md](DISCORD.md#3a-cykliczna-weryfikacja-roli-co-5-min).
+`roleVerified` oznacza wyłącznie wynik weryfikacji roli Discord (community/Alpha lub Vault), a nie łączną decyzję o dostępie do panelu. Brak zaakceptowanej roli lub członkostwa ustawia `roleVerified=false`; panel/API biznesowe blokuje dopiero brak zaakceptowanej roli i entitlementu (`403 access_denied`). Endpointy eksportu i usuwania sprawdzają wyłącznie aktywną sesję. Obecny recheck zachowuje ją przy aktywnym entitlementcie, ale bez entitlementu unieważnia wszystkie sesje (`access.role_revoked`), po czym operacje sesyjne również nie są dostępne. Błąd Discorda nie odbiera dostępu osobom już zweryfikowanym. Szczegóły i ograniczenia writer'a roli Vault: [DISCORD.md](DISCORD.md#2-serwer-i-rola).
+
+Entitlement Akademii jest aktywny dla konta nie-demo z planem `full` oraz `accessUntil=null` albo datą aktywną przez cały wskazany dzień UTC włącznie (wygasa o 00:00 UTC dnia następnego). Jest niezależny od roli Discord; dostęp do treści Akademii ma dodatkowo własną bramkę entitlementu.
 
 ### 2.3. Tryb demo
 
@@ -101,6 +108,8 @@ Wszystkie odpowiedzi API są JSON. Błędy:
 ```json
 { "error": "revision_conflict", "message": "Dane zmienione w innej karcie.", "revision": 12 }
 ```
+
+API biznesowe wymaga sesji oraz zweryfikowanej roli community/Alpha lub Vault albo aktywnego entitlementu Akademii; brak wszystkich tych grantów daje `403 {"error":"access_denied", ...}`, a brak sesji `401`. Wyjątki sesyjne `GET /api/me/export`, `DELETE /api/account` i `DELETE /api/state` wymagają wyłącznie zalogowanej sesji, także gdy panel biznesowy jest zablokowany. `GET /api/academy/materials` osobno może zwrócić `403 forbidden`, gdy użytkownik ma dostęp do panelu, ale nie ma entitlementu Akademii.
 
 ### 3.1. `GET /api/health`
 
@@ -150,7 +159,9 @@ Baza niedostępna → `503 {"ok":false,"error":"db_unavailable"}`.
 
 ### 3.2. `GET /api/me`
 
-Publiczny. Zawsze `200`, także bez sesji.
+Anonim otrzymuje `200` z `authenticated=false` i `demoAllowed`. Użytkownik z aktywnym dostępem do panelu otrzymuje `200` z profilem. Aktywna sesja bez zaakceptowanej roli i entitlementu otrzymuje `403 access_denied` (z `authenticated=true`); samo posiadanie sesji nie ujawnia wtedy profilu panelowego.
+
+Dla zalogowanego użytkownika `user.subscription.hasAcademyAccess` jest wyliczaną po stronie serwera wartością boolean określającą entitlement Akademii. Wartość `true` występuje wyłącznie dla konta nie-demo z planem `full` oraz jawnie obecnym `accessUntil=null` (brak wygaśnięcia) albo poprawną datą `YYYY-MM-DD` aktywną do `23:59:59 UTC` tego dnia włącznie. Brak klucza `accessUntil`/`access_until`, pusta lub niepoprawna data nie przyznaje entitlementu. Dostęp wygasa o `00:00 UTC` następnego dnia. Flaga jest niezależna od `roleVerified`: zaakceptowana rola Discord może dawać dostęp do panelu przy `hasAcademyAccess=false`, ale sama nie daje dostępu do materiałów Akademii. Klient powinien używać tego pola, a nie wyliczać entitlementu z `plan`, `expired` ani `roleVerified`.
 
 ```json
 {
@@ -173,9 +184,10 @@ Publiczny. Zawsze `200`, także bez sesji.
     "joinedAt": "2026-03-01 08:12:00",
     "subscription": {
       "plan": "full",
-      "accessUntil": "2026-12-03",
+      "accessUntil": "2026-12-31",
       "expired": false,
-      "roleVerified": true
+      "roleVerified": false,
+      "hasAcademyAccess": true
     }
   }
 }
@@ -183,7 +195,7 @@ Publiczny. Zawsze `200`, także bez sesji.
 
 ### 3.3. `GET /api/state`
 
-Wymaga sesji (`401` bez). Zwraca stan JSON i rewizję.
+Wymaga sesji oraz dostępu do panelu (`401` bez sesji, `403 access_denied` bez zaakceptowanej roli i entitlementu Akademii). Zwraca stan JSON i rewizję.
 
 ```json
 {
@@ -201,7 +213,7 @@ Historyczny mojibake (UTF-8 odczytany jako Windows-1250) jest naprawiany przy od
 
 ### 3.4. `PUT /api/state`
 
-Wymaga sesji i poprawnego `Origin`. Akceptowany jest origin z `APP_URL` oraz jego bliźniaczy host `www` (np. `https://www.alphavault.pl`); `www` i tak przekierowuje 301 na kanoniczny host przez `.htaccess`. Przed zapisem serwer naprawia historyczny mojibake w stringach stanu, więc do MySQL nie trafia podwójnie zakodowany tekst.
+Wymaga sesji i dostępu do panelu (`403 access_denied` bez zaakceptowanej roli i entitlementu). Brak nagłówka `Origin` jest akceptowany; jeśli występuje, musi być zgodny z `APP_URL` albo jego bliźniaczym hostem `www` (np. `https://www.alphavault.pl`). Niezgodny podany nagłówek zwraca `403 bad_origin`. `www` i tak przekierowuje 301 na kanoniczny host przez `.htaccess`. Przed zapisem serwer naprawia historyczny mojibake w stringach stanu, więc do MySQL nie trafia podwójnie zakodowany tekst.
 
 ```json
 {
@@ -226,7 +238,7 @@ Odpowiedź:
 | 200 | zapisano |
 | 400 | `state` nie jest obiektem |
 | 401 | brak sesji |
-| 403 | złe `Origin` albo próba zmiany wykonania/identyfikatora zewnętrznego transakcji importowanej |
+| 403 | `access_denied` (brak zaakceptowanej roli i entitlementu), `bad_origin` przy podanym niezgodnym `Origin` albo próba zmiany wykonania/identyfikatora zewnętrznego transakcji importowanej |
 | 409 | nieaktualne `baseRevision`, `session_changed`, uszkodzony poprzedni stan (`state_corrupt`), próba zmiany ID istniejącej transakcji |
 | 422 | nieprawidłowy kierunek, data, para (`invalid_pair`), liczby, brak wymaganej SL, SL/TP, `closedAt`, kształt listy transakcji/kosza albo nowy wpis transakcji w koszu bez dokładnego źródła w aktywnym stanie (`trade_trash_source_invalid`) |
 | 413 | przekroczony `MAX_STATE_BYTES` |
@@ -234,19 +246,19 @@ Odpowiedź:
 
 ### 3.5. `DELETE /api/state`
 
-Czyści stan zalogowanego użytkownika. `200 {"ok":true}`.
+Czyści stan użytkownika przy użyciu samej aktywnej sesji (`401` bez sesji); nie wymaga dostępu do panelu. Działa bez roli i entitlementu, o ile sesja nadal jest aktywna. Bieżący recheck unieważnia sesję przy braku obu uprawnień. Brak nagłówka `Origin` jest akceptowany; gdy `Origin` jest podany, musi być zgodny z aplikacją. Niezgodny nagłówek zwraca `403 {"error":"bad_origin"}` i nie czyści stanu. `200 {"ok":true}`.
 
 ### 3.6. `DELETE /api/account`
 
-Trwale usuwa użytkownika (kaskadowo sesje i stan) i czyści cookie. `200 {"ok":true}`.
+Trwale usuwa użytkownika (kaskadowo sesje i stan) i czyści cookie. Wymaga wyłącznie aktywnej sesji, bez entitlementu panelu; `401` bez sesji, `200 {"ok":true}` po usunięciu. Brak nagłówka `Origin` jest akceptowany, a podany niezgodny `Origin` zwraca `403 bad_origin`.
 
 ### 3.7. `GET /api/me/export`
 
-Załącznik JSON z profilem, rewizją i całym stanem.
+Załącznik JSON z profilem, rewizją i całym stanem. Wymaga wyłącznie aktywnej sesji, bez entitlementu panelu (`401` bez sesji).
 
 ### 3.8. `GET /api/events`
 
-Wymaga sesji. Zwraca wydarzenia Discord zsynchronizowane przez CRON oraz stan synchronizacji.
+Wymaga sesji i dostępu do panelu (zaakceptowana rola Discord lub aktywny entitlement Akademii). Zwraca wydarzenia Discord zsynchronizowane przez CRON oraz stan synchronizacji.
 
 ```json
 {
@@ -273,7 +285,7 @@ Każde wydarzenie zawiera m.in. `id`, `url` (kanoniczny link `https://discord.co
 
 ### 3.9. `GET /api/macro-events`
 
-Wymaga sesji. Zwraca publikacje makro z MySQL oraz stan synchronizacji. CRON pobiera bieżący tydzień ForexFactory w oknie niedziela 00:00–następna niedziela 00:00 UTC oraz poprzedni pełny tydzień i pełne tygodnie +1, +2 i +3 TradingView, liczone od poniedziałku 00:00 UTC; końce okien są wyłączne. Dzięki pobieraniu poprzedniego tygodnia także cold-start pustej bazy od razu wypełnia historię. Przy nakładaniu okien ForexFactory ma priorytet, a wydarzenia TradingView poza jego oknem są zachowywane. API filtruje rekordy od 14 dni wstecz do około 35 dni naprzód; górna granica jest limitem odpowiedzi, nie gwarancją dostępności feedu poza pełnym tygodniem TV +3. TradingView pokrywa również bieżący tydzień, więc błąd ForexFactory nie blokuje świeżego kalendarza: przy udanym TradingView wynik to `sync.status=success`, a błąd FF trafia tylko do logu. Błąd TradingView przy udanym FF daje `sync.status=partial`; dopiero błąd obu feedów daje `sync.status=error`. Stany zachowują ostatnie dobre dane, a UI sygnalizuje tylko rzeczywistą częściową lub nieudaną synchronizację.
+Wymaga sesji i dostępu do panelu (zaakceptowana rola Discord lub aktywny entitlement Akademii). Zwraca publikacje makro z MySQL oraz stan synchronizacji. CRON pobiera bieżący tydzień ForexFactory w oknie niedziela 00:00–następna niedziela 00:00 UTC oraz poprzedni pełny tydzień i pełne tygodnie +1, +2 i +3 TradingView, liczone od poniedziałku 00:00 UTC; końce okien są wyłączne. Dzięki pobieraniu poprzedniego tygodnia także cold-start pustej bazy od razu wypełnia historię. Przy nakładaniu okien ForexFactory ma priorytet, a wydarzenia TradingView poza jego oknem są zachowywane. API filtruje rekordy od 14 dni wstecz do około 35 dni naprzód; górna granica jest limitem odpowiedzi, nie gwarancją dostępności feedu poza pełnym tygodniem TV +3. TradingView pokrywa również bieżący tydzień, więc błąd ForexFactory nie blokuje świeżego kalendarza: przy udanym TradingView wynik to `sync.status=success`, a błąd FF trafia tylko do logu. Błąd TradingView przy udanym FF daje `sync.status=partial`; dopiero błąd obu feedów daje `sync.status=error`. Stany zachowują ostatnie dobre dane, a UI sygnalizuje tylko rzeczywistą częściową lub nieudaną synchronizację.
 
 ```json
 {
@@ -372,7 +384,7 @@ GET /auth/wearables/oura/start
 GET /auth/wearables/oura/callback?code=...&state=...
 ```
 
-`state` jest jednorazowy (10 min), powiązany z użytkownikiem i dostawcą. Oura używa PKCE S256 (`code_verifier` w `wearable_oauth_states`). Po sukcesie redirect na `/?connected={provider}#cialo`; błąd synchronizacji nie blokuje połączenia i jest widoczny w `lastError`. Odświeżanie tokenów jest serializowane blokadą `GET_LOCK` na `(user_id, provider)`; nowy refresh token jest zapisywany atomowo, a wygasły refresh token zwraca `reauth_required`.
+Oba endpointy wymagają aktywnej sesji oraz dostępu do panelu (zaakceptowana rola community/Alpha lub Vault albo aktywny dostęp do Akademii); bez żadnego z tych uprawnień zwracają `403 access_denied`. `state` jest jednorazowy (10 min), powiązany z użytkownikiem i dostawcą. Oura używa PKCE S256 (`code_verifier` w `wearable_oauth_states`). Po sukcesie redirect na `/?connected={provider}#cialo`; błąd synchronizacji nie blokuje połączenia i jest widoczny w `lastError`. Odświeżanie tokenów jest serializowane blokadą `GET_LOCK` na `(user_id, provider)`; nowy refresh token jest zapisywany atomowo, a wygasły refresh token zwraca `reauth_required`.
 
 ### 3.12. `GET /api/connections`
 
@@ -573,13 +585,13 @@ Generuje jednorazowy kod do zatwierdzenia propozycji w rozmowie z agentem.
 
 Odczyt materiałów z lokalnej bazy. Synchronizację uruchamia wyłącznie istniejący cron; endpoint nie inicjuje żądań do Discorda.
 
-- Wymaga sesji oraz aktualnego entitlementu `full` z potwierdzoną rolą. Konto demo, `solo` lub wygasłe otrzymuje `403`.
+- Wymaga sesji oraz aktywnego entitlementu Akademii: konto nie-demo, plan `full`, `accessUntil=null` albo data aktywna do końca dnia UTC. Nie wymaga roli Discord. Użytkownik z dostępem panelowym przez rolę, ale bez entitlementu Akademii, otrzymuje `403 forbidden`; ogólna odmowa panelu (brak zaakceptowanej roli Discord i entitlementu) to `403 access_denied`.
 - Wyłącznie metoda `GET`; inne metody zwracają `405` i `Allow: GET`.
 - Parametry: `category` (`all` albo zatwierdzona kategoria), `q` (wyszukiwanie po tytule/opisie), `limit` (1–50, domyślnie 10), `cursor` (podpisany, nieprzezroczysty kursor keyset).
 - Odpowiedź zawiera `items`, `nextCursor` i beztreściowy `sync`. IDs Discord są stringami; `discordUrl` jest kanonicznym linkiem do prawdziwej wiadomości źródłowej. Załączniki, URL-e CDN i pełne payloady Discord nie są zwracane.
 - `descriptionMessageId` jest stringiem albo `null`, gdy materiał nie ma osobnej wiadomości opisu. `sync` zawiera globalny status, checkpointy i stany wszystkich 13 zatwierdzonych kanałów, w tym potwierdzenie dostępu, licznik importu i wersję grupowania; nie zawiera treści wiadomości.
 - Wyniki ukrywają się dla kanału bez potwierdzonego źródła, dostępu do historii lub treści. HTTP 200 z pustą historią nie oznacza zweryfikowania treści ani `ready=true`.
-- Błędy: `401` bez sesji, `403` bez entitlementu, `400 invalid_category` / `invalid_cursor`, `405 method_not_allowed`.
+- Błędy: `401` bez sesji, `403 forbidden` bez entitlementu Akademii (lub `403 access_denied` od ogólnej bramki panelu, gdy brakuje obu uprawnień), `400 invalid_category` / `invalid_cursor`, `405 method_not_allowed`.
 
 Skrócony przykład odpowiedzi (pełne `sync.channels` zawiera wszystkie 13 kanałów):
 
@@ -610,7 +622,7 @@ Skrócony przykład odpowiedzi (pełne `sync.channels` zawiera wszystkie 13 kana
 - sesje: token losowy, w DB tylko SHA-256, cookie HttpOnly/SameSite/Secure,
 - tokeny urządzeń: AES-256-GCM z kluczem poza repo; token urządzenia Apple w DB tylko jako SHA-256,
 - odłączenie urządzenia usuwa tokeny i wszystkie metryki zdrowotne z bazy,
-- CSRF: `Origin` dla mutujących żądań + SameSite=Lax,
+- CSRF: podany `Origin` musi być zgodny z aplikacją; brak nagłówka jest akceptowany, a niezgodny `Origin` zwraca `403 bad_origin`; dodatkowo SameSite=Lax,
 - rate limiting w MySQL,
 - CSP, HSTS, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy`,
 - `config.json` w ukrytym `.app`, `600`, deny w `.htaccess`,
@@ -629,11 +641,12 @@ Skrócony przykład odpowiedzi (pełne `sync.channels` zawiera wszystkie 13 kana
 | `DISCORD_REDIRECT_URI` | `https://alphavault.pl/auth/discord/callback` |
 | `DISCORD_GUILD_ID` | serwer Alpha Moves |
 | `DISCORD_REQUIRED_ROLE_ID` | rola Alpha |
-| `DISCORD_BOT_TOKEN` | bot read-only do scheduled events i cyklicznej weryfikacji roli |
+| `DISCORD_VAULT_ACCESS_ROLE_ID` | zaakceptowana rola Vault; domyślnie i jako stały identyfikator writer'a `1579120001934172300`. Samo nadpisanie env nie zmienia ograniczenia writer'a. |
+| `DISCORD_BOT_TOKEN` | token używany przez odczyt wydarzeń i recheck roli; writer roli Vault wykonuje też mutację wymagającą `Manage Roles`, co koliduje z polityką bota `View Channels`-only |
 | `DISCORD_ROLE_RECHECK_SECONDS` | próg rechecku roli; minimum 300 s, domyślnie 300 |
 | `ADMIN_DISCORD_IDS` | Discord ID administratorów (po przecinku) |
 | `DISCORD_DEFAULT_PLAN` | `solo` lub `full` |
-| `DISCORD_TRIAL_DAYS` | 0 = bez daty końca |
+| `DISCORD_TRIAL_DAYS` | 0 = bez daty końca; przy `DISCORD_DEFAULT_PLAN=full` nowe nie-demo konta z `accessUntil=null` mają aktywny entitlement Akademii zgodnie z regułą dostępu |
 | `ALLOW_DEMO_LOGIN` | `false` na produkcji |
 | `TRUST_PROXY` | `true` tylko za zaufanym reverse proxy; wtedy rate limit używa `X-Forwarded-For`. Domyślnie `false` (bezpieczne `REMOTE_ADDR`). |
 | `MAX_STATE_BYTES` | limit stanu (12 MiB) |
@@ -646,3 +659,14 @@ Skrócony przykład odpowiedzi (pełne `sync.channels` zawiera wszystkie 13 kana
 | `WEARABLES_ENCRYPTION_KEY_PREVIOUS` | poprzedni klucz AES dla rotacji tokenów urządzeń |
 | `OURA_AUTHORIZE_URL`, `OURA_TOKEN_URL`, `OURA_API_BASE` | opcjonalne nadpisania endpointów Oura |
 | `WHOOP_*`, `GARMIN_*` | nieaktywne — integracje Whoop i Garmin są wyłączone; zmienne pozostają dla szybkiego przywrócenia |
+
+### 5.1. Aktywacja i operacje roli Vault
+
+Poniższe trasy są implementowane przez router PHP AlphaVault i opisane w [OpenAPI](openapi.yaml). OAuth start może przyjąć `activate=cs_live_...`; callback zapisuje jednorazowy claim jako hash powiązany z sesją Stripe i Discord ID, ale nie tworzy sesji panelu ani nie nadaje roli. Integracja zewnętrzna musi samodzielnie zweryfikować status Stripe przed użyciem claimu i wykonaniem operacji roli. Dostępność i gotowość n8n/Stripe nie zostały zweryfikowane.
+
+| Endpoint aplikacji | Uwierzytelnienie | Kontrakt |
+| --- | --- | --- |
+| `POST /api/vault/claim/consume` | JSON `{ "claim": "..." }`; jednorazowy opaque claim (40–90 znaków) | `200` zwraca `checkoutSessionId` i `discordUserId`; nieprawidłowy, wygasły lub użyty claim daje `403 invalid_claim` |
+| `POST /api/vault/role/execute` | `Authorization: Bearer <JWT>`; RS256, krótki TTL | Writer ogranicza operację do stałej roli Vault i jednokrotnego użycia tokenu. `200` sukces; `403 invalid_role_authorization`; `409 role_command_replay` lub `member_not_joined`; `502` przy błędzie mutacji albo weryfikacji Discord |
+
+Writer roli używa tokenu bota i wymaga `Manage Roles`, co pozostaje w konflikcie z przyjętym ograniczeniem `View Channels`-only; ta dokumentacja nie zmienia uprawnień bota. Opisane endpointy nie są dowodem działającego workflow ani gotowości zewnętrznej integracji.

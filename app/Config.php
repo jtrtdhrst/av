@@ -125,7 +125,8 @@ final class Config
         $discordConfigured = $discord['clientId'] !== ''
             && $discord['clientSecret'] !== ''
             && $discord['redirectUri'] !== '';
-        $roleCheckConfigured = $discord['guildId'] !== '' && $discord['requiredRoleId'] !== '';
+        $roleCheckConfigured = $discord['guildId'] !== ''
+            && ($discord['requiredRoleId'] !== '' || $discord['vaultAccessRoleId'] !== '');
         $roleRecheckConfigured = $roleCheckConfigured && $discord['botToken'] !== '';
         $eventsConfigured = $discord['guildId'] !== '' && $discord['botToken'] !== '';
         $adminDiscordIds = array_values(array_filter(array_map(

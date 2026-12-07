@@ -136,19 +136,31 @@ final class AcademyMaterials
     }
 
     /**
-     * Mirrors the Academy/full-plan gate used by #akFull. Session user data is
-     * loaded from the current users row on every request by Auth::readSession().
+     * Academy access is independent of the Discord Alpha role. Session user
+     * data is loaded from the current users row on every request by Auth::readSession().
      */
     public static function hasAcademyEntitlement(array $user, ?int $now = null): bool
     {
-        if (!empty($user['isDemo']) || empty($user['roleVerified']) || ($user['plan'] ?? null) !== 'full') {
+        $isDemo = (bool) ($user['isDemo'] ?? $user['is_demo'] ?? false);
+        $plan = $user['plan'] ?? null;
+        if ($isDemo || $plan !== 'full') {
             return false;
         }
-        $until = $user['accessUntil'] ?? null;
-        if ($until === null || $until === '') {
+        if (array_key_exists('accessUntil', $user)) {
+            $until = $user['accessUntil'];
+        } elseif (array_key_exists('access_until', $user)) {
+            $until = $user['access_until'];
+        } else {
+            return false;
+        }
+        if ($until === null) {
             return true;
         }
         if (!is_string($until) || preg_match('/^\d{4}-\d{2}-\d{2}$/D', $until) !== 1) {
+            return false;
+        }
+        [$year, $month, $day] = array_map('intval', explode('-', $until));
+        if (!checkdate($month, $day, $year)) {
             return false;
         }
         try {

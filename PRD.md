@@ -26,7 +26,7 @@
 
 ## 1. Streszczenie
 
-Alpha Vault to aplikacja webowa dla społeczności traderów Alpha Moves. Łączy dziennik transakcji, plan dnia, statystyki, materiały edukacyjne oraz harmonogram live'ów i konsultacji 1:1. Dostęp jest zamknięty: użytkownik loguje się przez Discord i musi mieć właściwą rolę na serwerze Alpha Moves.
+Alpha Vault to aplikacja webowa dla społeczności traderów Alpha Moves. Łączy dziennik transakcji, plan dnia, statystyki, materiały edukacyjne oraz harmonogram live'ów i konsultacji 1:1. Dostęp do panelu wymaga zalogowania przez Discord oraz co najmniej jednej zaakceptowanej roli Discord (community/Alpha albo Vault) lub aktywnego entitlementu Akademii.
 
 W wersji 3.0 backend został zmigrowany z Express/Node.js na PHP 8.3, a harmonogram Akademii jest synchronizowany z Discord Scheduled Events przez LH Cron. Discord jest źródłem prawdy o wydarzeniach; aplikacja przechowuje ich kopię w MySQL i prezentuje w strefie `Europe/Warsaw`.
 
@@ -51,17 +51,19 @@ W wersji 3.0 backend został zmigrowany z Express/Node.js na PHP 8.3, a harmonog
 
 | Rola | Kim jest | Co robi |
 | --- | --- | --- |
-| Trader (`full`) | członek społeczności z rolą Alpha | panel tradingowy, live'y, konsultacje, materiały |
-| Trader (`solo`) | plan bez Akademii | panel tradingowy; Akademia zablokowana |
+| Użytkownik z rolą community/Alpha | członek serwera ze zweryfikowaną rolą `DISCORD_REQUIRED_ROLE_ID` | panel tradingowy, live'y i konsultacje; materiały Akademii tylko z aktywnym entitlementem |
+| Użytkownik z rolą Vault | członek serwera z rolą `DISCORD_VAULT_ACCESS_ROLE_ID` (domyślnie `1579120001934172300`) | zaakceptowana rola Vault przyznaje dostęp do panelu; materiały Akademii nadal wymagają aktywnego entitlementu Akademii |
+| Użytkownik z entitlementem Akademii | konto nie-demo, plan `full`, aktywny `accessUntil` lub bez daty końca | panel tradingowy, Akademia i materiały; rola Discord nie jest wymagana |
+| Trader (`solo`) | plan bez entitlementu Akademii | panel dostępny przy zaakceptowanej roli community/Alpha lub Vault; materiały Akademii zablokowane |
 | Administrator wydarzeń | Discord ID z `ADMIN_DISCORD_IDS` | przypisuje wydarzenia do `live` / `consultation` / `unassigned` |
-| Bot Discord | aplikacja, nie człowiek | odczyt `GET /guilds/{id}/scheduled-events`; brak uprawnień do zarządzania |
+| Bot Discord | aplikacja, nie człowiek | synchronizacja Scheduled Events używa odczytu; osobny endpoint nadawania roli Vault używa tego samego tokenu i wymaga `Manage Roles`, co koliduje z kontraktem `View Channels`-only |
 | LH Cron | system | uruchamia `bin/sync-discord-events.php` co 5 minut |
 
 ## 4. Zakres
 
 ### 4.1. W zakresie
 
-- logowanie Discord OAuth2 i weryfikacja roli,
+- logowanie Discord OAuth2 i reguła dostępu do panelu (zaakceptowana rola community/Alpha lub Vault albo aktywny entitlement Akademii),
 - zachowanie istniejącego UI i funkcji tradingowych,
 - synchronizacja Discord Scheduled Events do MySQL,
 - klasyfikacja wydarzeń i ręczne przypisanie przez administratora,
@@ -77,19 +79,23 @@ W wersji 3.0 backend został zmigrowany z Express/Node.js na PHP 8.3, a harmonog
 - WordPress i inne strony na tym hostingu — nie modyfikować,
 - Discord Gateway / WebSocket i stały proces Node.js na produkcji,
 - zarządzanie wydarzeniami z panelu (bot read-only),
-- płatności Stripe (modal zakupu jest demonstracyjny),
+- inicjowanie płatności z UI (modal zakupu pozostaje demonstracyjnym podglądem; stan zewnętrznej konfiguracji Stripe/n8n nie jest tu określany),
+- checkout i pobieranie płatności; CTA do panelu prowadzi dokładnie do `https://alphavault.pl/#/pulpit` i nie jest checkoutem,
 - wysyłka e-mail/SMS przypomnień poza aplikacją,
 - generowanie kolejnych wystąpień wydarzeń cyklicznych (przechowujemy `recurrence_rule`, ale nie tworzymy fikcyjnych wystąpień),
 - natywna aplikacja mobilna w App Store/Google Play; PWA jest w zakresie (FR-17).
 
 ## 5. Model dostępu i konta
 
-- Logowanie wyłącznie Discord OAuth2 (`identify guilds.members.read`).
-- Wymagane: członkostwo w serwerze `DISCORD_GUILD_ID` i rola `DISCORD_REQUIRED_ROLE_ID`.
-- Rola jest sprawdzana przy logowaniu i cyklicznie co 5 minut; jej odebranie usuwa sesje i blokuje panel.
-- Chwilowy błąd Discorda nie odbiera dostępu kontom już zweryfikowanym (fail open); brak roli i brak konfiguracji = brak dostępu (fail closed).
+- Logowanie tożsamości przez Discord OAuth2 (`identify guilds.members.read`).
+- Panel jest dostępny, gdy zachodzi co najmniej jeden warunek: zaakceptowana rola community/Alpha (`DISCORD_REQUIRED_ROLE_ID`), rola Vault (`DISCORD_VAULT_ACCESS_ROLE_ID`) na serwerze `DISCORD_GUILD_ID` albo aktywny entitlement Akademii. Weryfikacja ról porównuje członkostwo Discord z tymi skonfigurowanymi identyfikatorami. Odmowa następuje wyłącznie, gdy nie zachodzi żaden z tych warunków; chronione API biznesowe zwraca wtedy `403 access_denied`.
+- Aktywny entitlement Akademii oznacza konto inne niż demo, plan `full` oraz `accessUntil` równy `null` albo datę aktywną do końca tego dnia UTC włącznie. Entitlement działa niezależnie od ról Discord.
+- Materiały Akademii mają własną bramkę entitlementu: wymagają nie-demo, planu `full` i aktywnego `accessUntil`; sama rola Discord (community/Alpha lub Vault) nie daje dostępu do materiałów. Brak entitlementu na tym endpointcie może zwrócić `403 forbidden`.
+- Prywatność danych jest niezależna od dostępu do panelu: aktywna sesja wystarcza do `GET /api/me/export`, `DELETE /api/account` i `DELETE /api/state`, także bez roli i entitlementu.
+- Zaakceptowane role są sprawdzane przy logowaniu i cyklicznie co 5 minut. Brak wszystkich tych ról nie blokuje panelu, jeśli nadal aktywny jest entitlement Akademii; panel blokuje dopiero brak obu uprawnień.
+- Chwilowy błąd Discorda nie odbiera dostępu kontom z wcześniej zweryfikowaną rolą dostępu (fail open); aktywny entitlement Akademii pozostaje niezależną ścieżką dostępu. Brak konfiguracji roli wyłącza ścieżkę roli, ale nie unieważnia aktywnego entitlementu.
 - Sesja: cookie `av_session` HttpOnly, SameSite=Lax, Secure na HTTPS, 30 dni przy „Nie wylogowuj mnie”.
-- CSRF: kontrola `Origin` dla żądań mutujących.
+- CSRF: brak nagłówka `Origin` jest akceptowany; podany, niezgodny `Origin` zwraca `403 bad_origin`.
 - Rate limiting w MySQL dla logowania i operacji wrażliwych.
 - Demo login (`POST /auth/demo`) tylko lokalnie, gdy `ALLOW_DEMO_LOGIN=true`; na produkcji wyłączony.
 
@@ -97,7 +103,7 @@ W wersji 3.0 backend został zmigrowany z Express/Node.js na PHP 8.3, a harmonog
 
 ### FR-01 — Logowanie Discord i rola
 
-Użytkownik klika „Zaloguj przez Discord”, przechodzi OAuth2, a serwer sprawdza członkostwo i rolę. Brak roli lub członkostwa kończy się czytelnym komunikatem i brakiem sesji. Cron co 5 minut ponawia sprawdzenie aktywnych sesji; odebranie roli blokuje panel. Chwilowy błąd Discorda nie odbiera dostępu kontom już zweryfikowanym.
+Użytkownik loguje tożsamość przez Discord OAuth2. Serwer przyznaje dostęp do panelu, gdy zweryfikowana jest zaakceptowana rola community/Alpha lub Vault albo konto ma aktywny entitlement Akademii (nie-demo, plan `full`, `accessUntil=null` lub aktywny do końca dnia UTC). Brak zaakceptowanej roli sam w sobie nie odmawia dostępu; odmowa `403 access_denied` następuje dopiero, gdy nie ma ani zaakceptowanej roli, ani entitlementu. Cron co 5 minut ponawia sprawdzenie ról; odebranie wszystkich zaakceptowanych ról blokuje panel tylko wtedy, gdy nie pozostał aktywny entitlement Akademii. Chwilowy błąd Discorda nie odbiera dostępu kontom już zweryfikowanym przez rolę, a entitlement pozostaje niezależny od sprawdzenia roli.
 
 ### FR-02 — Sesja, CSRF, rate limit
 
@@ -210,7 +216,7 @@ Panel administratora i `/api/events` pokazują: ostatnią próbę, ostatni sukce
 
 ### FR-15 — Eksport i usunięcie konta
 
-`GET /api/me/export` zwraca JSON; UI potrafi wygenerować archiwum z danymi użytkownika. `DELETE /api/account` usuwa konto i dane kaskadowo.
+`GET /api/me/export` zwraca JSON; UI potrafi wygenerować archiwum z danymi użytkownika. `DELETE /api/account` usuwa konto i dane kaskadowo. Oba endpointy oraz `DELETE /api/state` wymagają aktywnej sesji, ale nie wymagają roli Alpha ani entitlementu panelu, aby zachować prawo do przenoszenia i usuwania danych.
 
 ### FR-16 — Dokumentacja jako część produktu
 
@@ -218,7 +224,7 @@ Każda zmiana funkcjonalna aktualizuje właściwy dokument. Dokumenty wskazują 
 
 ### FR-17 — Aplikacja na telefonie (PWA)
 
-Panel jest instalowalny z przeglądarki bez App Store i Google Play (`manifest.webmanifest`, service worker, ikony 192/512/maskable). Po zamknięciu transakcji w panelu użytkownik dostaje powiadomienie z deep linkiem do szybkiego dodania, gdzie w ≤ 10 s zapisuje emocję, ocenę i zdjęcie wykresu. Powłoka aplikacji działa offline; `/api/` i `/auth/` nie są cache'owane. Powiadomienia o transakcjach zamkniętych na giełdzie przy zamkniętej aplikacji wymagają serwerowego workera giełdowego i Web Push — poza zakresem do czasu auto-importu.
+Panel jest instalowalny z przeglądarki bez App Store i Google Play (`manifest.webmanifest`, service worker, ikony 192/512/maskable). Po zamknięciu transakcji w panelu użytkownik dostaje powiadomienie z deep linkiem do szybkiego dodania, gdzie w ≤ 10 s zapisuje emocję, ocenę i zdjęcie wykresu. Powłoka aplikacji działa offline; `/api/` i `/auth/` nie są cache'owane. Po offline reloadzie lokalny marker sesji nie zastępuje autoryzacji serwera, więc bramka logowania pozostaje widoczna do czasu weryfikacji dostępu. Powiadomienia o transakcjach zamkniętych na giełdzie przy zamkniętej aplikacji wymagają serwerowego workera giełdowego i Web Push — poza zakresem do czasu auto-importu.
 
 ### FR-18 — Integracje urządzeń i gotowość
 
@@ -281,7 +287,7 @@ MCP na `mcp.alphavault.pl` udostępnia agentom AI dane właściciela tokenu OAut
 - Backend cyklicznie pobiera materiały wyłącznie z zatwierdzonej, stałej allowlisty 13 kanałów. Najpierw wykonuje bezpośrednie `GET /channels/{id}` i sprawdza `guild_id`; pierwsze 11 źródeł wymaga zatwierdzonego `parent_id`, dwa dodatkowe nie zależą od kategorii. Nie enumeruje kanałów serwera ani nie wykonuje mutacji Discord.
 - Backfill i audyt historii mają trwałe checkpointy, są idempotentne i izolują błędy per kanał. HTTP 200 z pustą historią nie potwierdza dostępu do treści. Dostęp do historii i uprzywilejowanej treści są przechowywane osobno; `ready` wymaga potwierdzenia treści i zakończenia backfillu we wszystkich źródłach.
 - Błąd synchronizacji zachowuje ostatni dobry zestaw; usunięcia są miękkie i wynikają wyłącznie z kompletnego audytu, w którym potwierdzono odczyt treści.
-- `GET /api/academy/materials` wymaga sesji, aktualnego potwierdzenia roli i entitlementu `full`; konta demo, solo oraz wygasłe są odrzucane. Endpoint oferuje filtrowanie i keyset pagination, nie wyzwala syncu i zwraca kanoniczne linki do wiadomości źródłowych bez surowych payloadów ani URL-i CDN/załączników.
+- `GET /api/academy/materials` wymaga sesji i aktywnego entitlementu Akademii: konto nie-demo, plan `full`, `accessUntil=null` albo aktywne do końca dnia UTC. Entitlement nie wymaga roli Alpha; konta demo, `solo` i wygasłe są odrzucane. Endpoint oferuje filtrowanie i keyset pagination, nie wyzwala syncu i zwraca kanoniczne linki do wiadomości źródłowych bez surowych payloadów ani URL-i CDN/załączników.
 - UI „Ostatnie nagrania” mapuje materiały z endpointu na listę: tytuł, kategoria, autor, data publikacji i `discordUrl`; odświeża je przy wejściu w Akademię oraz cyklicznie. Lokalne `state.recordings` są tylko fallbackiem, a zaseedowane demo `rec1..rec5` nie są pokazywane na koncie produkcyjnym.
 
 ## 7. Wymagania niefunkcjonalne
@@ -335,6 +341,10 @@ MCP na `mcp.alphavault.pl` udostępnia agentom AI dane właściciela tokenu OAut
 | AC-29 | Wyczyszczenie własnego procentu przywraca preset 100%; duplikat nazwy konta jest odrzucany bez zmiany stanu; render planu w tle nie nadpisuje szkicu po utracie fokusu; tworzenie i usuwanie konta oraz wpłaty przez UI zapisuje się na serwerze | UI E2E w CI |
 | AC-30 | Ekran logowania blokuje fokus w ukrytym panelu (`inert`), a jego akcje są dostępne z klawiatury; przełączniki, chipy, ocena i checklista aktualizują ARIA; wiersz dziennika otwiera się Enterem; Escape zamyka tylko wierzchni modal; nagrania bez danych nie pokazują listy demo; błąd MCP ukrywa pusty stan; kalkulator pokazuje walutę portfela i etykiety pól | UI E2E w CI |
 | AC-31 | „Ostatnie nagrania” pokazują materiały z wiadomości Discord przez `/api/academy/materials`, z linkiem do źródłowej wiadomości; lokalne demo `rec1..rec5` nie pojawia się na koncie produkcyjnym, a brak materiałów daje empty-state | UI E2E w CI |
+| AC-32 | Dostęp do panelu przyznaje zaakceptowana rola community/Alpha lub Vault **albo** aktywny entitlement Akademii (nie-demo, plan `full`, jawne `accessUntil=null` albo aktywne do końca dnia UTC); brak obu daje `403 access_denied`. Materiały Akademii wymagają entitlementu niezależnie od roli i przy jego braku mogą zwrócić `403 forbidden` | macierz dostępu API/login w CI |
+| AC-33 | Aktywna sesja bez roli i entitlementu może wyeksportować dane (`GET /api/me/export`) oraz zresetować lub usunąć konto (`DELETE /api/state`, `DELETE /api/account`); trasy wymagają sesji. Brak `Origin` jest akceptowany, a podany niezgodny `Origin` zwraca `403 bad_origin` | `tests/api.e2e.mjs` sprawdza eksport/reset, brak sesji, brak Origin i złe Origin; `DELETE /api/account` pozostaje bez pokrycia E2E |
+| AC-34 | CTA do panelu wskazuje dokładnie `https://alphavault.pl/#/pulpit`; nie jest checkoutem, a oferta i modal są demonstracyjnym podglądem, który nie inicjuje transakcji. AC nie określa stanu zewnętrznego Stripe/n8n | `tests/ui.e2e.mjs` sprawdza URL CTA, etykiety `Podgląd … · demo` i brak inicjowania płatności |
+| AC-35 | `GET /auth/discord?activate=cs_live_...`, `POST /api/vault/claim/consume` i `POST /api/vault/role/execute` są opisane w OpenAPI. Zewnętrzna integracja n8n musi samodzielnie zweryfikować Stripe przed nadaniem roli; jej konfiguracja i gotowość produkcyjna pozostają niezweryfikowane | dokumentacja API/OpenAPI; bez twierdzenia o CI/produkcji n8n |
 
 ## 9. Metryki sukcesu
 
@@ -378,7 +388,7 @@ MCP na `mcp.alphavault.pl` udostępnia agentom AI dane właściciela tokenu OAut
 | LH Cron | jeden wpis `*/5`; `sync` i `roleRecheck` świeże (<10 min), `stale=false` (stan z 2026-11-12) |
 | Monitoring | `monitor-production.yml` — co 15 min |
 | Stage | niezweryfikowany |
-| OAuth Discord w przeglądarce | potwierdzony 2026-11-12: konto z rolą uzyskuje sesję, konto bez roli otrzymuje 403; konto spoza serwera pozostaje do weryfikacji |
+| OAuth Discord w przeglądarce | historyczna weryfikacja 2026-11-12, sprzed reguły alternatywnego entitlementu: konto z rolą uzyskiwało sesję, konto bez roli otrzymywało 403; nie potwierdza obecnej ścieżki entitlementu Akademii |
 
 ## 12. Otwarte decyzje
 

@@ -748,9 +748,11 @@
     AV.setText('#glossaryCount', AV.GLOSSARY.length + ' ' + AV.plural(AV.GLOSSARY.length, 'pojęcie', 'pojęcia', 'pojęć'));
     AV.setText('#alphaTestScore', s.meta.alphaTestScore ? 'Wynik: ' + s.meta.alphaTestScore + ' z ' + AV.ALPHA_TEST.length : 'Test Tradera · Mini Gry');
 
-    AV.show('#akUp', s.subscription.plan === 'solo');
-    AV.show('#akFull', s.subscription.plan !== 'solo');
-    $$('.strip').forEach((e) => e.style.display = s.subscription.plan === 'solo' ? 'none' : 'flex');
+    const hasAcademyAccess = AV.api.me?.subscription?.hasAcademyAccess === true;
+    const hasPanelAccess = AV.hasPanelAccess();
+    AV.show('#akUp', !hasAcademyAccess);
+    AV.show('#akFull', hasAcademyAccess);
+    $$('.strip').forEach((e) => e.style.display = hasPanelAccess ? 'flex' : 'none');
     const mb = $('.navg button[data-v="mentor"] .badge');
     if (mb) { mb.textContent = '3'; }
     if (AV.renderNavBadges) AV.renderNavBadges();
@@ -1324,7 +1326,9 @@
 
   AV.renderExpired = () => {
     const s = AV.state;
-    $('#expired')?.classList.toggle('on', !!s.subscription.expired);
+    const hasVerifiedAccess = AV.api.me?.subscription?.roleVerified === true
+      || AV.api.me?.subscription?.hasAcademyAccess === true;
+    $('#expired')?.classList.toggle('on', !!s.subscription.expired && !hasVerifiedAccess);
     AV.setText('#expTrades', AV.includedTrades(s).length);
     AV.setText('#expDays', new Set(AV.includedTrades(s).map((t) => AV.dateKey(new Date(t.date)))).size);
     AV.setText('#expBadges', AV.badges(s).filter((b) => b.done).length);

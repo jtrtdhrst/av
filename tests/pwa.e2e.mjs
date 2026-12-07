@@ -358,12 +358,21 @@ try {
   await page.evaluate(() => AV.login(true));
   await context.setOffline(true);
   await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => window.AV && AV.ready, null, { timeout: 15000 });
   const offline = await page.evaluate(() => ({
     title: document.title,
     av: !!window.AV,
-    authHidden: document.querySelector('#auth')?.classList.contains('hide')
+    ready: !!window.AV?.ready,
+    authVisible: (() => {
+      const auth = document.querySelector('#auth');
+      return !!auth && !auth.classList.contains('hide');
+    })()
   }));
-  log('offline: powłoka aplikacji', offline.av && offline.authHidden, offline.title);
+  log(
+    'offline: powłoka gotowa, logowanie fail-closed bez autoryzacji serwera',
+    offline.av && offline.ready && offline.authVisible,
+    JSON.stringify(offline)
+  );
   await context.setOffline(false);
 
   // 9. Higiena konsoli

@@ -36,6 +36,15 @@ function academyEntitlementFixture(action, payload = {}) {
   return output ? JSON.parse(output) : null;
 }
 
+function restoreApiStateFixture() {
+  if (!fixtureUserId || !fixtureBackup) return;
+  execFileSync('php', [path.join(ROOT, 'tests', 'restore-api-fixture.php'), String(fixtureUserId)], {
+    env: { ...process.env, ALPHA_VAULT_CONFIG: process.env.ALPHA_VAULT_CONFIG || 'tests/config.test.json' },
+    input: JSON.stringify({ state: fixtureBackup }),
+    stdio: ['pipe', 'pipe', 'pipe']
+  });
+}
+
 function restoreDemoFixture() {
   if (!fixtureUserId) return;
   const errors = [];
@@ -49,11 +58,7 @@ function restoreDemoFixture() {
   }
   if (fixtureBackup) {
     try {
-      execFileSync('php', [path.join(ROOT, 'tests', 'restore-api-fixture.php'), String(fixtureUserId)], {
-        env: { ...process.env, ALPHA_VAULT_CONFIG: process.env.ALPHA_VAULT_CONFIG || 'tests/config.test.json' },
-        input: JSON.stringify({ state: fixtureBackup }),
-        stdio: ['pipe', 'pipe', 'pipe']
-      });
+      restoreApiStateFixture();
       fixtureBackup = null;
     } catch (err) {
       errors.push(err);
@@ -105,11 +110,18 @@ async function main() {
   const anon = await req('/api/me');
   assert.equal(anon.res.status, 200);
   assert.equal(anon.json.authenticated, false);
+  assert.equal(anon.json.demoAllowed, health.json.demoAllowed, '/api/me exposes the effective demo policy');
+  assert.equal(typeof anon.json.demoAllowed, 'boolean');
+  assert.equal(anon.json.isAdmin, false);
+  assert.equal(Object.hasOwn(anon.json, 'user'), false, 'anonymous response must not expose a user');
   log('me bez sesji', true);
 
   const unauthorized = await req('/api/state');
   assert.equal(unauthorized.res.status, 401);
   log('state bez sesji = 401', true);
+  const anonymousReset = await req('/api/state', { method: 'DELETE' });
+  assert.equal(anonymousReset.res.status, 401, `session-only DELETE /api/state without a session: ${anonymousReset.text}`);
+  log('DELETE /api/state bez sesji = 401', true);
 
   const eventsAnon = await req('/api/events');
   assert.equal(eventsAnon.res.status, 401);
@@ -158,8 +170,10 @@ async function main() {
   log('callback z złym state = 400', true);
 
   const me = await req('/api/me');
+  assert.equal(me.res.status, 200, me.text);
   assert.equal(me.json.authenticated, true);
   assert.equal(me.json.user.isDemo, true);
+  assert.equal(me.json.demoAllowed, true);
   log('me z sesją', true, me.json.user.username);
   const academyDemo = await req('/api/academy/materials');
   assert.equal(academyDemo.res.status, 403);
@@ -175,13 +189,126 @@ async function main() {
   if (isLocal) {
     fixtureEntitlementBackup = academyEntitlementFixture('backup');
     try {
-      for (const scenario of ['solo', 'expired', 'role_unverified']) {
-        academyEntitlementFixture('set', { scenario });
-        const deniedMaterials = await req('/api/academy/materials');
-        assert.equal(deniedMaterials.res.status, 403, `${scenario}: ${deniedMaterials.text}`);
-        assert.equal(deniedMaterials.json.error, 'forbidden', `${scenario}: error code`);
-        assert.equal(deniedMaterials.json.items, undefined, `${scenario}: no material payload`);
-        log(`academy materials: ${scenario} entitlement = 403`, true);
+      const accessScenarios = [
+        { scenario: 'role_only', panelStatus: 200, materialsStatus: 403, materialsError: 'forbidden' },
+        { scenario: 'academy_only', panelStatus: 200, materialsStatus: 200 },
+        { scenario: 'expired_role', panelStatus: 200, materialsStatus: 403, materialsError: 'forbidden' },
+        { scenario: 'no_role_solo', panelStatus: 403, materialsStatus: 403, materialsError: 'access_denied' },
+        { scenario: 'no_role_expired', panelStatus: 403, materialsStatus: 403, materialsError: 'access_denied' }
+      ];
+      for (const accessScenario of accessScenarios) {
+        academyEntitlementFixture('set', { scenario: accessScenario.scenario });
+
+        const accessMe = await req('/api/me');
+        assert.equal(
+          accessMe.res.status,
+          accessScenario.panelStatus,
+          `${accessScenario.scenario} /api/me: ${accessMe.text}`
+        );
+        assert.equal(accessMe.json.authenticated, true, `${accessScenario.scenario}: active session`);
+        if (accessScenario.panelStatus === 200) {
+          assert.ok(accessMe.json.user, `${accessScenario.scenario}: /api/me returns the authorized user`);
+          if (accessScenario.scenario === 'role_only' || accessScenario.scenario === 'expired_role') {
+            assert.equal(accessMe.json.user.subscription.roleVerified, true);
+            assert.equal(accessMe.json.user.subscription.hasAcademyAccess, false);
+          }
+          if (accessScenario.scenario === 'academy_only') {
+            assert.equal(accessMe.json.user.subscription.roleVerified, false);
+            assert.equal(accessMe.json.user.subscription.hasAcademyAccess, true);
+          }
+        } else {
+          assert.equal(accessMe.json.error, 'access_denied');
+          assert.equal(accessMe.json.user, undefined);
+        }
+
+        const protectedAppEndpoint = await req('/api/state');
+        assert.equal(
+          protectedAppEndpoint.res.status,
+          accessScenario.panelStatus,
+          `${accessScenario.scenario} panel: ${protectedAppEndpoint.text}`
+        );
+        if (accessScenario.panelStatus === 403) {
+          assert.equal(protectedAppEndpoint.json.error, 'access_denied', `${accessScenario.scenario}: panel error`);
+          const personalExport = await req('/api/me/export');
+          assert.equal(personalExport.res.status, 200, `${accessScenario.scenario} export: ${personalExport.text}`);
+          assert.match(personalExport.res.headers.get('content-disposition') || '', /attachment/);
+          assert.ok(personalExport.json.state);
+
+          const ouraStart = await req('/auth/wearables/oura/start');
+          assert.equal(ouraStart.res.status, 403, `${accessScenario.scenario} Oura start: ${ouraStart.text}`);
+          assert.equal(ouraStart.json.error, 'access_denied');
+          const ouraCallback = await req('/auth/wearables/oura/callback?code=x&state=y');
+          assert.equal(ouraCallback.res.status, 403, `${accessScenario.scenario} Oura callback: ${ouraCallback.text}`);
+          assert.equal(ouraCallback.json.error, 'access_denied');
+
+          const deniedMcpPanel = await req('/api/mcp');
+          assert.equal(deniedMcpPanel.res.status, 403, `${accessScenario.scenario} MCP panel: ${deniedMcpPanel.text}`);
+          assert.equal(deniedMcpPanel.json.error, 'access_denied');
+        } else if (['role_only', 'academy_only'].includes(accessScenario.scenario)) {
+          const ouraStart = await req('/auth/wearables/oura/start');
+          assert.ok(
+            [302, 503].includes(ouraStart.res.status),
+            `${accessScenario.scenario} Oura start should pass the access gate: ${ouraStart.res.status} ${ouraStart.text}`
+          );
+          assert.notEqual(ouraStart.json?.error, 'access_denied');
+
+          const ouraCallback = await req('/auth/wearables/oura/callback?code=x&state=y');
+          assert.equal(
+            ouraCallback.res.status,
+            400,
+            `${accessScenario.scenario} Oura callback should reach invalid-state handling: ${ouraCallback.res.status} ${ouraCallback.text}`
+          );
+          assert.notEqual(ouraCallback.json?.error, 'access_denied');
+
+          const mcpPanel = await req('/api/mcp');
+          assert.equal(mcpPanel.res.status, 200, `${accessScenario.scenario} MCP panel: ${mcpPanel.text}`);
+          assert.equal(mcpPanel.json.enabled, true);
+        }
+
+        const materials = await req('/api/academy/materials');
+        assert.equal(
+          materials.res.status,
+          accessScenario.materialsStatus,
+          `${accessScenario.scenario} materials: ${materials.text}`
+        );
+        if (accessScenario.materialsStatus === 403) {
+          assert.equal(materials.json.error, accessScenario.materialsError, `${accessScenario.scenario}: materials error`);
+          assert.equal(materials.json.items, undefined, `${accessScenario.scenario}: no material payload`);
+        } else {
+          assert.ok(Array.isArray(materials.json.items), 'role-less active full receives Academy materials');
+        }
+
+        if (accessScenario.scenario === 'no_role_solo') {
+          try {
+            const rejectedReset = await req('/api/state', {
+              method: 'DELETE',
+              headers: { Origin: 'https://evil.example' }
+            });
+            assert.equal(rejectedReset.res.status, 403, rejectedReset.text);
+            assert.equal(rejectedReset.json.error, 'bad_origin');
+            const unchangedExport = await req('/api/me/export');
+            assert.equal(unchangedExport.res.status, 200, unchangedExport.text);
+            assert.deepEqual(unchangedExport.json.state, fixtureBackup, 'bad Origin must not clear fixture state');
+
+            const reset = await req('/api/state', { method: 'DELETE' });
+            assert.equal(reset.res.status, 200, `session-only DELETE /api/state: ${reset.text}`);
+            const exportedAfterReset = await req('/api/me/export');
+            assert.equal(exportedAfterReset.res.status, 200, exportedAfterReset.text);
+            assert.equal(exportedAfterReset.json.state, null, 'DELETE /api/state clears the fixture state');
+          } finally {
+            restoreApiStateFixture();
+          }
+          const restoredExport = await req('/api/me/export');
+          assert.equal(restoredExport.res.status, 200, restoredExport.text);
+          assert.deepEqual(restoredExport.json.state, fixtureBackup, 'DELETE test restores the saved fixture state');
+          log('DELETE /api/state: sesja wystarcza, brak Origin akceptowany, zły Origin = 403 bad_origin; fixture restored', true);
+        }
+
+        log(
+          `panel/materials access: ${accessScenario.scenario}`,
+          true,
+          `panel=${protectedAppEndpoint.res.status} · materials=${materials.res.status}`
+        );
       }
     } finally {
       if (fixtureEntitlementBackup) {

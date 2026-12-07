@@ -51,19 +51,19 @@ php app/db/migrate.php
 php -S 127.0.0.1:4173 -t public public/router.php
 
 npm ci
-npm test                 # API: SL/source także przez kosz, data/closedAt, legacy close, fixture cleanup i no-op revision/updatedAt
+npm test                 # API: SL/source także przez kosz, data/closedAt, legacy close, panel access/Oura/MCP, export i session-only state reset z fixture cleanup; account delete bez E2E
 npm run test:prop        # silnik prop challenge: 27 scenariuszy
 npm run test:router      # adresy podstron (hash routing): 18 scenariuszy
-npm run test:ui          # UI: Akademia bez karty konsultacji (live pełnej szerokości), skrót pulpitu zachowuje wydarzenie, przypomnienia, rezerwację i Dziennik; wiele planów oraz kosz/przywracanie, statusy realizacji i ochrona szkicu przed renderem w tle, własny procent częściowego TP z powrotem do 100%, auto SL/TP bez notowań, konta i wpłaty przez UI z odrzuceniem duplikatu nazwy, 4 wydarzenia w miesiącu, linked/manual saldo kalkulatora, sizing oracle, puste Daily Risk, granice 7/30/90/All, mobile smoke 390×844 (pulpit/kalkulator/statystyki), wymagany SL, API round-trip i fixture cleanup; a11y: inert logowania, klawiatura i ARIA przełączników/chipów/oceny/checklisty, wiersz dziennika Enterem, Escape tylko wierzchniego modala, toast live region, brak fikcyjnych nagrań, materiały Discord w „Ostatnich nagraniach” z linkiem do wiadomości, błąd MCP bez pustego stanu, etykiety i waluta kalkulatora
+npm run test:ui          # UI: oferta i modal jawnie oznaczone jako Podgląd … · demo; przycisk CTA modalnego ma type=button, test potwierdza, że kontrolki nie inicjują transakcji, bez oceny konfiguracji zewnętrznego Stripe/n8n; Akademia bez karty konsultacji (live pełnej szerokości), utrata entitlementu ukrywa Akademię i czyści stare materiały, rola bez entitlementu zachowuje skrót live/konsultacji, materiały Akademii pozostają zablokowane; skrót pulpitu zachowuje wydarzenie, przypomnienia, rezerwację i Dziennik; wiele planów oraz kosz/przywracanie, statusy realizacji i ochrona szkicu przed renderem w tle, własny procent częściowego TP z powrotem do 100%, auto SL/TP bez notowań, konta i wpłaty przez UI z odrzuceniem duplikatu nazwy, 4 wydarzenia w miesiącu, linked/manual saldo kalkulatora, sizing oracle, puste Daily Risk, granice 7/30/90/All, mobile smoke 390×844 (pulpit/kalkulator/statystyki), wymagany SL, API round-trip i fixture cleanup; a11y: inert logowania, modalny dialog `#roleGate` z dostępną nazwą, linki eksportu ukryte bez sesji, klawiatura i ARIA przełączników/chipów/oceny/checklisty, wiersz dziennika Enterem, Escape tylko wierzchniego modala, toast live region, brak fikcyjnych nagrań, materiały Discord w „Ostatnich nagraniach” z linkiem do wiadomości, błąd MCP bez pustego stanu, etykiety i waluta kalkulatora
 npm run test:tax         # PIT-38: 8 scenariuszy (MySQL + UI)
 npm run test:isolation   # izolacja użytkowników: 9 scenariuszy
-npm run test:pwa         # PWA mobile: manifest, offline, brak przepełnienia 390/1024 px
+npm run test:pwa         # PWA mobile: manifest, offline shell + fail-closed gate bez autoryzacji serwera, brak przepełnienia 390/1024 px
 npm run test:ui:empty    # puste pola, wygasła rezerwacja ukryta i skrót konsultacji bez wydarzenia: 15 scenariuszy
 npm run test:events      # Discord DB/sync + DST: 24 scenariusze
 npm run test:macro       # makro DB/sync: FF, poprzedni pełny tydzień + TradingView +1…+3 także cold-start, priorytet FF, fallback TV przy błędzie FF, partial/error, retencja, API −14/+35 dni
 npm run test:quotes      # notowania rynkowe: 14 scenariuszy
 npm run test:demo-state  # daty fixture demo: 15 scenariuszy
-npm run test:roles       # rola: login + cron recheck: 18 scenariuszy
+npm run test:roles       # rola: login, bezpośredni revoke istniejącej sesji i cron recheck
 npm run test:wearables   # urządzenia zdrowotne API + UI: 42 scenariusze
 npm run test:mcp          # MCP 3.2: OAuth, 79 narzędzi w jednym zakresie, create→delete→restore (MySQL + PHP)
 npm run test:mcp:tools    # MCP: 79/79 wywołań, globalny proposed create i direct create/read/delete/restore, ścisłe daty, no-op bez rewizji, zamrożony snapshot, revision replay i redakcja screenów
@@ -101,16 +101,22 @@ Kanoniczna bramka: PR → `ci.yml` (`PHP + API + UI`) → merge → `deploy-alph
 
 Wymagane sekrety GitHub:
 
-`LH_SSH_HOST`, `LH_SSH_PORT`, `LH_SSH_USER`, `LH_SSH_PRIVATE_KEY`, `LH_SSH_KNOWN_HOSTS`, `LH_DEPLOY_PATH`, `LH_APP_PATH`, `SESSION_SECRET`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET`, `DISCORD_REDIRECT_URI`, `DISCORD_GUILD_ID`, `DISCORD_REQUIRED_ROLE_ID`, `DISCORD_BOT_TOKEN`, `ADMIN_DISCORD_IDS`.
+`LH_SSH_HOST`, `LH_SSH_PORT`, `LH_SSH_USER`, `LH_SSH_PRIVATE_KEY`, `LH_SSH_KNOWN_HOSTS`, `LH_DEPLOY_PATH`, `LH_APP_PATH`, `SESSION_SECRET`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET`, `DISCORD_REDIRECT_URI`, `DISCORD_GUILD_ID`, `DISCORD_BOT_TOKEN`, `ADMIN_DISCORD_IDS`.
+
+`DISCORD_VAULT_ACCESS_ROLE_ID` configures the accepted Vault access role (default and supported role-writer ID: `1579120001934172300`). Changing this value alone does not change the writer’s fixed role-ID guard.
+
+`DISCORD_REQUIRED_ROLE_ID` is only needed when enabling the community/Alpha role path. The defaulted Vault role is non-secret application configuration, not an additional required GitHub secret.
 
 `config.json` jest generowany na serwerze z sekretów podczas deployu, z uprawnieniami `600`, w ukrytym `.app` wewnątrz docrootu (deny w `.htaccess`). Nie ma go w repozytorium.
 
 ## Bezpieczeństwo
 
 - brak haseł użytkowników; logowanie wyłącznie Discord OAuth2,
-- rola Alpha jest sprawdzana przez `guilds.members.read` i musi być obecna; brak konfiguracji = brak dostępu (fail closed),
+- dostęp do panelu daje zweryfikowana rola community/Alpha (`DISCORD_REQUIRED_ROLE_ID`) lub Vault (`DISCORD_VAULT_ACCESS_ROLE_ID`) **albo** aktywny entitlement Akademii (konto nie-demo, plan `full`, jawne `accessUntil=null` albo aktywne do końca dnia UTC); materiały Akademii nadal wymagają entitlementu,
+- CTA do panelu wskazuje dokładnie `https://alphavault.pl/#/pulpit`; to nie checkout. Modal i przyciski są demonstracyjne i nie inicjują transakcji; konfiguracja zewnętrznego Stripe/n8n nie jest tu potwierdzana,
+- eksport (`GET /api/me/export`), usunięcie konta (`DELETE /api/account`) i usunięcie stanu (`DELETE /api/state`) wymagają wyłącznie aktywnej sesji, bez dodatkowego uprawnienia panelu,
 - cookie `av_session`: HttpOnly, SameSite=Lax, Secure przy HTTPS,
-- CSRF: kontrola `Origin` dla mutujących żądań,
+- CSRF: podany `Origin` musi być zgodny z aplikacją; brak nagłówka jest akceptowany, a niezgodny zwraca `403 bad_origin`,
 - rate limiting w MySQL,
 - CSP, HSTS, `X-Frame-Options: DENY`, `nosniff`,
 - `config.json` w ukrytym `.app` (deny), `.env` i klucze w `.gitignore`,
@@ -140,6 +146,7 @@ Ręcznie: `/usr/bin/php /home/platne/serwer445119/public_html/alphavault.pl/.app
 - `main` jest chroniony: wymagany PR i check `PHP + API + UI`, linear history, `enforce_admins`, bez force push/delete.
 - `DEPLOY_ENABLED=true`; deploy startuje po zielonym CI na `main` (`workflow_run`). Environment `alphavault-production` dopuszcza tylko `main`.
 - Deployment nigdy nie dotyka katalogów WordPressa ani innych domen.
+- Testy Discord/OAuth w CI używają mocków; interaktywne logowanie Discord i zewnętrzna aktywacja claim/role nie są potwierdzone przez te testy. Szczegóły: [docs/DISCORD.md](docs/DISCORD.md).
 
 ## Legacy
 
