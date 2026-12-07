@@ -271,6 +271,12 @@ jobs:
           CHROME_PATH: /usr/bin/google-chrome
         run: node tests/ui.e2e.mjs
 
+      - name: Stripe checkout CTA E2E
+        env:
+          APP_URL: http://127.0.0.1:4173
+          CHROME_PATH: /usr/bin/google-chrome
+        run: node tests/stripe-checkout.e2e.mjs
+
       - name: MCP panel E2E
         env:
           APP_URL: http://127.0.0.1:4173

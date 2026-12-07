@@ -8,6 +8,7 @@
     "test:prop": "node tests/prop.unit.mjs",
     "test:router": "node tests/router.unit.mjs",
     "test:ui": "node tests/ui.e2e.mjs",
+    "test:stripe": "node tests/stripe-checkout.e2e.mjs",
     "test:ui:empty": "node tests/ui-empty.e2e.mjs",
     "test:tax": "node tests/tax.e2e.mjs",
     "test:events": "php tests/discord-events.test.php",

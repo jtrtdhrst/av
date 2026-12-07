@@ -2977,35 +2977,66 @@
     $('#buyM')?.addEventListener('click', (e) => { if (e.target.id === 'buyM') $('#buyM').classList.remove('on'); });
     $('#qa')?.addEventListener('click', (e) => { if (e.target.id === 'qa') $('#qa').classList.remove('on'); });
     document.addEventListener('click', (e) => {
-      const buy = e.target.closest('[data-buy]');
-      if (buy) {
-        AV.buyPlan = buy.dataset.buy;
-        AV.setText('#buyT', AV.buyPlan === 'full' ? 'Akademia Alpha + Vault' : 'Alpha Vault');
-        AV.setText('#buyP', AV.buyPlan === 'full' ? '168 $ / miesiąc' : '49 $ / miesiąc');
-        $$('#buyM [data-ck]').forEach((c) => c.classList.remove('on'));
-        $('#buyGo').disabled = true;
+      const buy = e.target.closest('[data-buy="solo"]');
+      const demo = e.target.closest('[data-demo="solo"]');
+      if (buy || demo) {
+        e.preventDefault();
+        const isDemo = Boolean(demo);
+        AV.buyPlan = 'solo';
+        AV.buyMode = isDemo ? 'demo' : 'checkout';
+        AV.setText('#buyModeLabel', isDemo ? 'Podgląd planu · demo' : 'Zakup subskrypcji · Stripe');
+        AV.setText('#buyT', 'Alpha Vault');
+        AV.setText('#buyP', '49 $ / miesiąc');
+        AV.setText('#buyIntro', isDemo
+          ? 'To demonstracyjny podgląd. Nie zawierasz subskrypcji ani nie odnawiasz rzeczywistego dostępu.'
+          : 'Po potwierdzeniu warunków przejdziesz do bezpiecznej płatności w Stripe. Subskrypcja jest miesięczna.');
+        $$('#buyM [data-ck]').forEach((c) => {
+          c.classList.remove('on');
+          c.hidden = isDemo;
+          c.style.display = isDemo ? 'none' : '';
+          c.setAttribute('aria-checked', 'false');
+        });
+        $('#buyGo').disabled = !isDemo;
+        AV.setText('#buyGo', isDemo ? 'Kontynuuj podgląd · demo' : 'Przejdź do płatności · Stripe');
         $('#buyM').classList.add('on');
+        AV.syncA11y();
         return;
       }
       const ck = e.target.closest('#buyM [data-ck]');
-      if (ck) { ck.classList.toggle('on'); $('#buyGo').disabled = $$('#buyM [data-ck]').some((x) => !x.classList.contains('on')); return; }
+      if (ck) {
+        if (e.target.closest('a')) return;
+        if (ck.hidden) return;
+        ck.classList.toggle('on');
+        ck.setAttribute('aria-checked', ck.classList.contains('on') ? 'true' : 'false');
+        $('#buyGo').disabled = $$('#buyM [data-ck]').some((x) => !x.classList.contains('on'));
+        return;
+      }
       const qaOpen = e.target.closest('[data-qa]');
       if (qaOpen) { AV.openQuickAdd(); return; }
       const close = e.target.closest('[data-close]');
       if (close) $('#' + close.dataset.close)?.classList.remove('on');
     });
     $('#buyGo')?.addEventListener('click', () => {
-      if ($('#buyGo').disabled) return;
-      const plan = AV.buyPlan || 'full';
-        AV.openModal('<div class="eyebrow">Podgląd planu · demo</div><h1 style="font-size:26px;margin-top:6px">Podgląd planu</h1><p class="mut" style="margin-top:10px;line-height:1.6">Te przyciski demo nie inicjują płatności ani nie wysyłają e-maila potwierdzającego. Możesz aktywować plan demonstracyjnie, żeby sprawdzić panel.</p><div style="display:flex;gap:10px;justify-content:flex-end;margin-top:22px"><button class="btn g" data-gclose>Anuluj</button><button class="btn p" id="activateDemo">Aktywuj plan demo</button></div>', { maxWidth: '520px' });
+      const button = $('#buyGo');
+      if (button.disabled) return;
+      if (AV.buyMode === 'checkout') {
+        if ($$('#buyM [data-ck]').some((x) => !x.classList.contains('on'))) return;
+        const stripeUrl = new URL(button.dataset.stripeUrl);
+        if (stripeUrl.protocol !== 'https:' || stripeUrl.hostname !== 'buy.stripe.com') return;
+        window.location.assign(stripeUrl.href);
+        return;
+      }
+      if (AV.buyMode !== 'demo') return;
+      $('#buyM').classList.remove('on');
+      AV.openModal('<div class="eyebrow">Podgląd planu · demo</div><h1 style="font-size:26px;margin-top:6px">Podgląd planu</h1><p class="mut" style="margin-top:10px;line-height:1.6">Możesz aktywować plan demonstracyjny, żeby sprawdzić panel. Nie zawierasz subskrypcji.</p><div style="display:flex;gap:10px;justify-content:flex-end;margin-top:22px"><button class="btn g" data-gclose>Anuluj</button><button class="btn p" id="activateDemo">Aktywuj plan demo</button></div>', { maxWidth: '520px' });
       $('#activateDemo').onclick = () => {
-        AV.state.subscription.plan = plan;
+        AV.state.subscription.plan = 'solo';
         AV.state.subscription.expired = false;
         AV.state.subscription.until = AV.dateKey(AV.addDays(new Date(), 30));
         AV.state.subscription.renewedAt = Date.now();
         AV.saveNow(); $('#buyM').classList.remove('on'); AV.closeModal();
-        AV.setPlan(plan === 'solo', true); AV.renderAll();
-        AV.toast('Plan demo aktywowany: ' + (plan === 'full' ? 'Akademia Alpha + Vault' : 'Alpha Vault'));
+        AV.setPlan(true, true); AV.renderAll();
+        AV.toast('Plan demo aktywowany: Alpha Vault');
       };
     });
     const qaRoot = $('#qa');
