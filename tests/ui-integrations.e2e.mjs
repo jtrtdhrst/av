@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env node
+#!/usr/bin/env node
 /**
  * Alpha Vault — UI E2E integracji: wyłącznie BingX (formularz, link rejestracyjny, dziennik).
  * Uruchamia mock dostawców + serwer PHP, potem klika formularze w przeglądarce.
@@ -94,6 +94,12 @@ try {
   reset();
 
   await page.goto('/', { waitUntil: 'load' });
+  // Regression: the landing page must advertise ONLY the BingX automatic import.
+  const marketingHtml = await page.content();
+  assert.match(marketingHtml, /<b>Auto-import transakcji<\/b>BingX\. Klucz API tylko do odczytu\./);
+  assert.match(marketingHtml, /<li>BingX<\/li><li>Odznaki i raporty tygodnia<\/li>/);
+  assert.doesNotMatch(marketingHtml, /WEEX, OKX, BingX(?: i MetaTrader 4\/5|, MetaTrader)/);
+  log('landing: automatyczny import tylko przez BingX', true);
   await page.waitForFunction(() => window.AV && AV.ready);
   await page.click('#enter');
   await page.waitForSelector('#demoEnter');
