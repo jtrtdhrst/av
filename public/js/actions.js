@@ -3215,8 +3215,10 @@
       AV.showView('cialo');
     }
     setInterval(AV.tickCountdowns, 1000);
-    setInterval(AV.loadQuotes, 60000);
-    setInterval(() => { if (AV.currentView === 'kalk') AV.loadInstrumentQuotes(); }, 60000);
+    // Hidden tabs are refreshed by the existing visibilitychange handler.
+    // Avoid spending PHP/DB slots on quotes nobody can currently see.
+    setInterval(() => { if (document.visibilityState === 'visible') AV.loadQuotes(); }, 60000);
+    setInterval(() => { if (document.visibilityState === 'visible' && AV.currentView === 'kalk') AV.loadInstrumentQuotes(); }, 60000);
     setInterval(() => { if (AV.isLoggedIn()) { AV.renderCalendar(); AV.macroNotify(); if (AV.propNotify) AV.propNotify(); } }, 60000);
     let acadDay = AV.warsawDateKey(new Date());
     setInterval(() => {
