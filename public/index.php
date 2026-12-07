@@ -10,8 +10,19 @@ if (!is_string($appDir) || !is_dir($appDir)) {
     exit;
 }
 
+// The public HTML shell must not compete with authenticated API requests for
+// LH.pl's limited MySQL connections. Keep the same Config validation, CSP,
+// no-store policy and versioned JS response, but skip DB/Auth initialization
+// for the root route. All other routes retain the original bootstrap.
+$isHomepage = (parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH) ?: '/') === '/';
 try {
-    [$config, $db, $auth, $discord] = require $appDir . '/bootstrap.php';
+    if ($isHomepage) {
+        require_once $appDir . '/Config.php';
+        require_once $appDir . '/Http.php';
+        $config = \AlphaVault\Config::load(dirname($appDir));
+    } else {
+        [$config, $db, $auth, $discord] = require $appDir . '/bootstrap.php';
+    }
 } catch (\Throwable $err) {
     error_log('[bootstrap] ' . $err->getMessage());
     http_response_code(500);
