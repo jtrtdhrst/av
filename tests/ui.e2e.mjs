@@ -191,43 +191,76 @@ try {
       && unauthenticatedExports.links.every((link) => link.hidden),
     JSON.stringify(unauthenticatedExports)
   );
-  const demoOfferCopy = await page.evaluate(() => {
-    const buttons = Array.from(document.querySelectorAll('#auth .plan button[data-buy]'));
-    const disclaimer = Array.from(document.querySelectorAll('#auth .auth-box .dim'))
-      .find((el) => el.textContent.includes('przyciski demo'))?.textContent.trim() || '';
+  const pricingOffer = await page.evaluate(() => {
+    const purchase = document.querySelector('#auth .plan button[data-buy="solo"]');
+    const demo = document.querySelector('#auth .plan button[data-demo="solo"]');
+    const academy = document.querySelector('#auth .plan a[href="https://alphamoves.pl/"]');
     return {
-      labels: buttons.map((button) => ({
-        plan: button.dataset.buy,
-        text: button.textContent.trim(),
-        type: button.type,
-        visible: button.getClientRects().length > 0 && getComputedStyle(button).display !== 'none'
-      })),
-      disclaimer
+      purchase: purchase?.textContent.trim(),
+      purchaseType: purchase?.type,
+      demo: demo?.textContent.trim(),
+      demoType: demo?.type,
+      academyUrl: academy?.href,
+      removedDisclaimer: !document.body.textContent.includes('Te przyciski demo nie inicjują płatności'),
+      removedAcademyQuestion: !document.body.textContent.includes('Czym jest Akademia Alpha Moves?'),
+      soloPlan: !!purchase?.closest('.plan')?.textContent.includes('Dziennik, plan dnia i statystyki')
     };
   });
   log(
-    'oferty logowania są jawnie oznaczone jako podgląd demo i bez płatności',
-    demoOfferCopy.labels.length === 2
-      && demoOfferCopy.labels.every((item) => item.visible && item.type === 'button' && item.text.includes('Podgląd') && item.text.includes('demo'))
-      && demoOfferCopy.disclaimer.includes('nie inicjują płatności'),
-    JSON.stringify(demoOfferCopy)
+    'oferta Alpha Vault: zakup Stripe, osobny podgląd i dostęp przez Akademię',
+    pricingOffer.purchase?.includes('Kup Alpha Vault') && pricingOffer.purchaseType === 'button'
+      && pricingOffer.demo === 'Podgląd planu · demo' && pricingOffer.demoType === 'button'
+      && pricingOffer.academyUrl === 'https://alphamoves.pl/'
+      && pricingOffer.removedDisclaimer && pricingOffer.removedAcademyQuestion && pricingOffer.soloPlan,
+    JSON.stringify(pricingOffer)
   );
   await page.click('#auth [data-buy="solo"]');
-  const demoOfferModal = await page.evaluate(() => ({
+  const checkoutModal = await page.evaluate(() => ({
     visible: document.getElementById('buyM')?.classList.contains('on') || false,
-    continueLabel: document.getElementById('buyGo')?.textContent.trim() || '',
-    continueType: document.getElementById('buyGo')?.type || '',
-    disclaimer: document.querySelector('#buyM .dim')?.textContent.trim() || ''
+    mode: AV.buyMode,
+    label: document.getElementById('buyModeLabel')?.textContent.trim(),
+    title: document.getElementById('buyT')?.textContent.trim(),
+    continueLabel: document.getElementById('buyGo')?.textContent.trim(),
+    continueType: document.getElementById('buyGo')?.type,
+    disabled: document.getElementById('buyGo')?.disabled,
+    checkoutUrl: document.getElementById('buyGo')?.dataset.stripeUrl,
+    checkboxes: document.querySelectorAll('#buyM [data-ck]').length
   }));
   log(
-    'modal oferty pozostaje wyłącznie podglądem demo',
-    demoOfferModal.visible
-      && demoOfferModal.continueType === 'button'
-      && demoOfferModal.continueLabel.toLowerCase().includes('podgląd')
-      && demoOfferModal.continueLabel.includes('demo')
-      && demoOfferModal.disclaimer.includes('nie inicjują płatności'),
-    JSON.stringify(demoOfferModal)
+    'rzeczywisty zakup: zweryfikowany publiczny Stripe Link, trzy zgody i zablokowany przycisk',
+    checkoutModal.visible && checkoutModal.mode === 'checkout'
+      && checkoutModal.title === 'Alpha Vault'
+      && checkoutModal.label.includes('Stripe')
+      && checkoutModal.continueType === 'button' && checkoutModal.disabled
+      && checkoutModal.continueLabel === 'Przejdź do płatności · Stripe'
+      && checkoutModal.checkoutUrl === 'https://buy.stripe.com/eVqaEX1Le20vcdLdNQ0kE02'
+      && checkoutModal.checkboxes === 3,
+    JSON.stringify(checkoutModal)
   );
+  await page.evaluate(() => document.querySelectorAll('#buyM [data-ck]').forEach((el) => el.click()));
+  const completedConsent = await page.evaluate(() => ({
+    enabled: !document.getElementById('buyGo').disabled,
+    checked: [...document.querySelectorAll('#buyM [data-ck]')].every((el) => el.classList.contains('on'))
+  }));
+  log('zakup Stripe odblokowuje się po wszystkich potwierdzeniach', completedConsent.enabled && completedConsent.checked, JSON.stringify(completedConsent));
+  await page.evaluate(() => document.querySelector('#buyM [data-close="buyM"]')?.click());
+  await page.click('#auth [data-demo="solo"]');
+  const demoModal = await page.evaluate(() => ({
+    visible: document.getElementById('buyM')?.classList.contains('on') || false,
+    mode: AV.buyMode,
+    label: document.getElementById('buyModeLabel')?.textContent.trim(),
+    intro: document.getElementById('buyIntro')?.textContent.trim(),
+    button: document.getElementById('buyGo')?.textContent.trim(),
+    disabled: document.getElementById('buyGo')?.disabled,
+    confirmationsHidden: [...document.querySelectorAll('#buyM [data-ck]')].every((el) => el.hidden)
+  }));
+  log('osobny podgląd demo nie wymusza płatnych zgód',
+    demoModal.visible && demoModal.mode === 'demo'
+      && demoModal.label === 'Podgląd planu · demo'
+      && demoModal.intro.includes('Nie zawierasz subskrypcji')
+      && demoModal.button === 'Kontynuuj podgląd · demo'
+      && !demoModal.disabled && demoModal.confirmationsHidden,
+    JSON.stringify(demoModal));
   await page.evaluate(() => document.querySelector('#buyM [data-close="buyM"]')?.click());
 
   await page.click('#enter');
@@ -267,13 +300,13 @@ try {
     privacy: !!document.querySelector('#docB a[href="/polityka-prywatnosci"]'),
     terms: !!document.querySelector('#docB a[href="/regulamin"]'),
     contact: !!document.querySelector('#docB a[href^="mailto:kontakt@alphamoves.pl"]'),
-    demoPreviewLabel: document.querySelector('#docB button[data-buy="full"]')?.textContent.trim() || ''
+    academyUrl: document.querySelector('#docB a[href="https://alphamoves.pl/"]')?.href || ''
   }));
   log('modal Akademii: linki prawne', docLinks.privacy && docLinks.terms && docLinks.contact, JSON.stringify(docLinks));
   log(
-    'przycisk oferty w opisie Akademii oznacza podgląd demo',
-    docLinks.demoPreviewLabel.includes('Podgląd') && docLinks.demoPreviewLabel.includes('demo'),
-    docLinks.demoPreviewLabel
+    'opis Akademii prowadzi do oficjalnej strony Akademii',
+    docLinks.academyUrl === 'https://alphamoves.pl/',
+    docLinks.academyUrl
   );
   await page.evaluate(() => document.querySelector('#docM [data-close]').click());
   const gateLinks = await page.evaluate(() => ({
@@ -3435,7 +3468,7 @@ try {
   const authA11y = await page.evaluate(() => {
     const auth = document.getElementById('auth'), app = document.querySelector('.app');
     const buy = document.querySelector('#auth [data-buy="solo"]');
-    const doc = document.querySelector('#auth [data-doc="ak"]');
+    const doc = document.querySelector('#auth [data-demo="solo"]');
     const remember = document.getElementById('remember');
     auth.classList.remove('hide');
     AV.syncShellInert();
@@ -3454,7 +3487,7 @@ try {
     AV.syncShellInert();
     return { shown, appRestored: !app.hasAttribute('inert') && auth.hasAttribute('inert') };
   });
-  log('auth: panel jest inertny, a zakup i dokumentacja to prawdziwe przyciski',
+  log('auth: panel jest inertny, a zakup i podgląd to prawdziwe przyciski',
     authA11y.shown.inert && authA11y.shown.hidden && !authA11y.shown.authInert
       && authA11y.shown.buyButton && authA11y.shown.docButton && authA11y.shown.rememberRole === 'switch'
       && authA11y.shown.rememberTab === 0 && authA11y.shown.rememberChecked === authA11y.shown.rememberExpected
