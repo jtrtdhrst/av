@@ -46,8 +46,12 @@ final class Db
 
     public function queryOne(string $sql, array $params = []): ?array
     {
-        $rows = $this->query($sql, $params);
-        return $rows[0] ?? null;
+        // Fetch only the requested first row. Building the entire result set
+        // wastes memory on every session check, health check and metadata read.
+        $stmt = $this->pdo->prepare($sql);
+        $stmt->execute($params);
+        $row = $stmt->fetch();
+        return $row === false ? null : $row;
     }
 
     public function execute(string $sql, array $params = []): int
