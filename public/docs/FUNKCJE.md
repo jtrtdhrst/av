@@ -32,7 +32,7 @@ Legenda:
 | Ticker notowań | ✅ | `GET /api/quotes` co 60 s; realne ceny Yahoo Finance; `stale` i ostatni dobry zestaw przy błędzie; bez danych pasek pusty |
 | Statusy w nagłówku | ✅ | bez technicznych etykiet bazy; chip giełd (nazwa + czas sync) tylko przy aktywnym połączeniu, bez połączeń ukryty |
 
-> Karta Alpha Vault udostępnia osobny zakup 49 USD/mies. przez publiczny Stripe Payment Link po trzech potwierdzeniach oraz osobny podgląd demo. Dostęp przez Akademię kieruje na https://alphamoves.pl/. Test przekierowania nie obciąża karty, nie tworzy subskrypcji i nie stanowi dowodu dostarczenia uprawnień po płatności.
+> Sekcja „Uzyskaj dostęp” pokazuje Akademię za 250 USD/mies. i Alpha Vault za 49 USD/mies. Przyciski „Zasubskrybuj Akademię” (https://alphamoves.pl/) i „Zasubskrybuj Alpha Vault” (publiczny Stripe Payment Link po trzech potwierdzeniach) zastępują przycisk podglądu planu demo. Test przekierowania nie obciąża karty, nie tworzy subskrypcji i nie stanowi dowodu dostarczenia uprawnień po płatności.
 
 ---
 
