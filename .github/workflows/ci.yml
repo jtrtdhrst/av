@@ -115,6 +115,11 @@ jobs:
           ALPHA_VAULT_CONFIG: tests/config.test.json
         run: php app/db/migrate.php
 
+      - name: DB single-row query regression
+        env:
+          ALPHA_VAULT_CONFIG: tests/config.test.json
+        run: php tests/db-queryone.test.php
+
       - name: MCP migration upgrade regression
         env:
           ALPHA_VAULT_CONFIG: tests/config.test.json
@@ -231,6 +236,12 @@ jobs:
           APP_URL: http://127.0.0.1:4173
           CHROME_PATH: /usr/bin/google-chrome
         run: node tests/quotes-hidden-poll.e2e.mjs
+
+      - name: Concurrent shared-read browser regression
+        env:
+          APP_URL: http://127.0.0.1:4173
+          CHROME_PATH: /usr/bin/google-chrome
+        run: node tests/shared-reads.e2e.mjs
 
       - name: API E2E
         env:

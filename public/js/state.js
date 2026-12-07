@@ -366,13 +366,35 @@
   };
 
   /* ---------- API / MySQL ---------- */
+  // Deduplicate only simultaneous, identical read-only API requests for the
+  // same authenticated user. Never cache responses or share them across users.
+  AV._inflightSharedReads = new Map();
   AV.apiFetch = async (path, opts = {}) => {
-    const res = await fetch(path, {
-      credentials: 'same-origin',
-      cache: 'no-store',
-      ...opts,
-      headers: { ...(opts.headers || {}) }
-    });
+    const sharedRead = Object.keys(opts).length === 0
+      && AV.api.authenticated === true
+      && Number(AV.currentUserId) > 0
+      && /^\/api\/(events|macro-events|wearables)(?:\?|$)/.test(path);
+    const key = sharedRead ? String(AV.currentUserId) + ':' + path : null;
+    let pending = key === null ? null : AV._inflightSharedReads.get(key);
+    if (!pending) {
+      pending = fetch(path, {
+        credentials: 'same-origin',
+        cache: 'no-store',
+        ...opts,
+        headers: { ...(opts.headers || {}) }
+      });
+      if (key !== null) {
+        AV._inflightSharedReads.set(key, pending);
+        const forget = () => {
+          if (AV._inflightSharedReads.get(key) === pending) AV._inflightSharedReads.delete(key);
+        };
+        // Cleanup on success and failure; never retain rejected fetches.
+        void pending.then(forget, forget);
+      }
+    }
+    // Clone *before* anyone reads the stream; the master Response is never
+    // consumed so concurrent callers can each parse their JSON independently.
+    const res = key === null ? await pending : (await pending).clone();
     if (path.startsWith('/api/') && res.status === 401) {
       const hadPanelAccess = AV.api.serverAuthorized === true || AV.api.authenticated === true;
       AV.api.online = true;
