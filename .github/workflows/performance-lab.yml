@@ -1,0 +1,125 @@
+name: AlphaVault isolated capacity lab
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/performance-lab.yml"
+      - "tests/seed-performance-fixture.php"
+      - "tests/performance-load.mjs"
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/performance-lab.yml"
+      - "tests/seed-performance-fixture.php"
+      - "tests/performance-load.mjs"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: alphavault-performance-lab-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  isolated-load:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: alpha_vault
+          MYSQL_USER: alpha_vault
+          MYSQL_PASSWORD: test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=15
+    steps:
+      - name: Checkout isolated repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup PHP 8.3
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.3"
+          extensions: pdo_mysql, curl, mbstring, json
+          coverage: none
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Create disposable local-only configuration
+        run: |
+          set -euo pipefail
+          cat > tests/config.perf.json <<'JSON'
+          {
+            "APP_URL": "http://127.0.0.1:4173",
+            "APP_ENV": "local",
+            "SESSION_SECRET": "isolated-github-capacity-lab-secret-0123456789",
+            "DB_HOST": "127.0.0.1",
+            "DB_PORT": "3306",
+            "DB_NAME": "alpha_vault",
+            "DB_USER": "alpha_vault",
+            "DB_PASSWORD": "test",
+            "DISCORD_GUILD_ID": "123456789012345678",
+            "DISCORD_REQUIRED_ROLE_ID": "isolated-test",
+            "DISCORD_DEFAULT_PLAN": "full",
+            "ALLOW_DEMO_LOGIN": "true",
+            "MAX_STATE_BYTES": "12582912"
+          }
+          JSON
+          echo "ALPHA_VAULT_CONFIG=$PWD/tests/config.perf.json" >> "$GITHUB_ENV"
+          echo "AV_PERF_TESTS=1" >> "$GITHUB_ENV"
+
+      - name: Seed 200 synthetic users and isolated MySQL
+        run: |
+          set -euo pipefail
+          php app/db/migrate.php
+          php tests/seed-performance-fixture.php 200
+          chmod 600 tests/.perf-users.json
+
+      - name: Start exactly 15 PHP CLI test workers
+        run: |
+          set -euo pipefail
+          PHP_CLI_SERVER_WORKERS=15 php -S 127.0.0.1:4173 -t public public/router.php >/tmp/av-capacity-lab-php.log 2>&1 &
+          echo $! > /tmp/av-capacity-lab-php.pid
+          for _ in $(seq 1 30); do
+            if curl -fsS --max-time 2 http://127.0.0.1:4173/api/health >/dev/null 2>&1; then
+              echo "Local PHP workers ready."
+              exit 0
+            fi
+            sleep 1
+          done
+          tail -30 /tmp/av-capacity-lab-php.log
+          exit 1
+
+      - name: Authenticated read load at 10 25 50 100 200 virtual users
+        run: node tests/performance-load.mjs
+
+      - name: Attach summarized lab results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: isolated-capacity-lab
+          path: tests/performance-results.json
+          retention-days: 14
+          if-no-files-found: warn
+
+      - name: Remove synthetic session fixture
+        if: always()
+        run: |
+          rm -f tests/.perf-users.json tests/config.perf.json
+          if [ -f /tmp/av-capacity-lab-php.pid ]; then
+            kill "$(cat /tmp/av-capacity-lab-php.pid)" 2>/dev/null || true
+          fi
