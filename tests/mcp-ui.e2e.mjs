@@ -105,7 +105,10 @@ try {
   console.log('revision debug:', JSON.stringify(revDebug));
   log('panel: dwie propozycje widoczne', (await page.locator('.mcp-proposal').count()) === 2);
 
-  const diffText = await page.locator('.mcp-proposal').first().innerText();
+  // Proposals may arrive in either order; inspect the seeded check-in, not the first card.
+  const diffText = await page.locator('.mcp-proposal').filter({
+    has: page.locator('[data-mcp-code="' + seeded.checkin + '"]')
+  }).innerText();
   assert.match(diffText, /score/i, 'brak diff score');
   assert.match(diffText, /70/, 'brak wartości 70');
   assert.match(diffText, /Musisz|Zatwierdź|Odrzuć/i, 'brak akcji');
