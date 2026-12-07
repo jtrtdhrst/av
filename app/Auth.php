@@ -348,7 +348,7 @@ final class Auth
                 $counts[(string) $row['bucket']] = (int) $row['count'];
             }
             if (($counts[$userBucket] ?? PHP_INT_MAX) > $limit
-                || ($counts[$ipBucket] ?? PHP_INT_MAX) > 2400) {
+                || ($counts[$ipBucket] ?? PHP_INT_MAX) > 1200) {
                 Http::json(['error' => 'rate_limited', 'message' => 'Zbyt wiele prób. Spróbuj za chwilę.'], 429);
             }
         } else {
