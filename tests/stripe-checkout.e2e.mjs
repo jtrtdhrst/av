@@ -33,6 +33,8 @@ try {
       accessPrice: document.querySelector('#auth .access-cta-heading small')?.textContent.trim(),
       noPreviewButton: !document.querySelector('[data-demo]'),
       noPreviewCopy: !document.body.textContent.includes('Podgląd planu · demo'),
+      academyUpgradePrice: document.querySelector('#akUp .dim')?.textContent.trim(),
+      noStaleUpgradeClaim: !document.body.textContent.includes('Dopłacasz 119 $'),
       oldDisclaimer: document.body.textContent.includes('Te przyciski demo nie inicjują płatności'),
       oldQuestion: document.body.textContent.includes('Czym jest Akademia Alpha Moves?')
     };
@@ -46,6 +48,8 @@ try {
   assert.equal(offer.accessPrice, 'Akademia · 250 $ / miesiąc');
   assert.equal(offer.noPreviewButton, true);
   assert.equal(offer.noPreviewCopy, true);
+  assert.match(offer.academyUpgradePrice, /250 \$/);
+  assert.equal(offer.noStaleUpgradeClaim, true);
   assert.equal(offer.oldDisclaimer, false);
   assert.equal(offer.oldQuestion, false);
 
