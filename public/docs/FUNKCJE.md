@@ -32,7 +32,7 @@ Legenda:
 | Ticker notowań | ✅ | `GET /api/quotes` co 60 s; realne ceny Yahoo Finance; `stale` i ostatni dobry zestaw przy błędzie; bez danych pasek pusty |
 | Statusy w nagłówku | ✅ | bez technicznych etykiet bazy; chip giełd (nazwa + czas sync) tylko przy aktywnym połączeniu, bez połączeń ukryty |
 
-> Modal i przyciski ofert są demonstracyjne i nie inicjują transakcji. Ten stan UI nie potwierdza konfiguracji Stripe ani zewnętrznego workflow n8n.
+> Karta Alpha Vault udostępnia osobny zakup 49 USD/mies. przez publiczny Stripe Payment Link po trzech potwierdzeniach oraz osobny podgląd demo. Dostęp przez Akademię kieruje na https://alphamoves.pl/. Test przekierowania nie obciąża karty, nie tworzy subskrypcji i nie stanowi dowodu dostarczenia uprawnień po płatności.
 
 ---
 
@@ -327,7 +327,7 @@ Poświadczenia są szyfrowane po stronie serwera (`INTEGRATIONS_KEY`) i nigdy ni
 | Polityka prywatności | ✅ | osobna strona `/polityka-prywatnosci`; §13.2 opisuje MCP, odbiorców, zakres, retencję i wycofanie zgody; linki w stopce, logowaniu, zakupie, modalu Akademii, Mentorze AI oraz ekranach wygaśnięcia i braku roli |
 | Regulamin | ✅ | osobna strona `/regulamin`; linki w stopce, logowaniu, zakupie, modalu Akademii oraz ekranach wygaśnięcia i braku roli |
 | „Czym jest Akademia?” | ✅ | modal |
-| Zakup + zgody | 🟡 | obecny modal i checkboxy są demonstracyjne, nie inicjują transakcji ani nie aktywują entitlementu; konfiguracja zewnętrznego Stripe/n8n nie jest tu weryfikowana. CTA do panelu prowadzi dokładnie do `https://alphavault.pl/#/pulpit` — to nie checkout |
+| Zakup + zgody | 🟡 | zakup Alpha Vault kieruje po 3 potwierdzeniach do publicznego Stripe Payment Link produktu `prod_VlBlkQuXO133a0` (49 USD/mies.); osobny tryb demo nie tworzy subskrypcji. CI sprawdza realny outbound URL bez wysyłania płatności. Entitlement i webhook Stripe/n8n po faktycznej transakcji wymagają osobnego audytu. CTA panelu `https://alphavault.pl/#/pulpit` nie jest checkoutem |
 
 Dokumenty prawne: wersja 1.0 z 12.11.2026, bez placeholderów. Wymagają okresowej weryfikacji prawnej. Pliki: `public/regulamin.html` i `public/polityka-prywatnosci.html`.
 
