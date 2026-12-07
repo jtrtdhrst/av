@@ -254,6 +254,11 @@ jobs:
           CHROME_PATH: /usr/bin/google-chrome
         run: node tests/shared-reads.e2e.mjs
 
+      - name: Static homepage exact-body and headers regression
+        env:
+          APP_URL: http://127.0.0.1:4173
+        run: node tests/static-shell.e2e.mjs
+
       - name: API E2E
         env:
           APP_URL: http://127.0.0.1:4173
