@@ -73,5 +73,7 @@ assert.equal(writes.length, 200);
 assert.ok(!counts.identity_leak, 'No user identity cross-over is allowed');
 assert.ok(!counts.network_error && !counts.TimeoutError,
   'Write diagnostics must not lose requests to timeouts');
-assert.ok((counts[200] || 0) + (counts[429] || 0) === 200,
-  'Only successful PUT or documented 429 limit is acceptable');
+assert.equal(counts[200] || 0, 200,
+  '200 distinct authenticated users behind one NAT must all write successfully');
+assert.equal(counts[429] || 0, 0,
+  'Shared-IP write limiter must not reject independent authorized users');
