@@ -1956,6 +1956,22 @@ try {
     JSON.stringify(accountCleanup));
 
   // akademia
+  const academyUiFixture = await page.evaluate(() => {
+    const saved = { me: AV.api.me, plan: AV.state.subscription.plan };
+    AV.api.me = {
+      ...(saved.me || {}),
+      isDemo: false,
+      subscription: {
+        ...(saved.me?.subscription || {}),
+        plan: 'full',
+        accessUntil: null,
+        hasAcademyAccess: true
+      }
+    };
+    AV.state.subscription.plan = 'full';
+    AV.renderAcademy();
+    return saved;
+  });
   await page.click('.navg button[data-v="akad"]');
   const liveJoinState = await page.evaluate(() => ({
     href: document.querySelector('#liveJoin')?.getAttribute('href') || '',
@@ -2057,12 +2073,16 @@ try {
         }), { status: 200, headers: { 'Content-Type': 'application/json' } });
       };
       const checkAccessResult = await AV.checkAccess();
+      const academyVisibleBeforePlanChange = getComputedStyle(document.querySelector('#akFull')).display !== 'none';
+      AV.setPlan(false, true);
       const after = {
         checkAccessResult,
         academyAccess: AV.api.me?.subscription?.hasAcademyAccess === true,
-        academyVisible: getComputedStyle(document.querySelector('#akFull')).display !== 'none',
+        panelAccess: AV.hasPanelAccess() === true,
+        academyVisible: academyVisibleBeforePlanChange,
+        academyGatedAfterPlanChange: getComputedStyle(document.querySelector('#akFull')).display === 'none',
         upsellVisible: getComputedStyle(document.querySelector('#akUp')).display !== 'none',
-        consultationShortcutVisible: document.querySelector('#consultOpen').closest('.strip').style.display !== 'none',
+        consultationShortcutVisible: getComputedStyle(document.querySelector('#consultOpen').closest('.strip')).display !== 'none',
         materialsCleared: AV.api.academyMaterials === null && AV.api.academyMaterialsLoaded === false,
         staleMaterialVisible: document.querySelector('#recList')?.textContent.includes('E2E nagranie z Discorda') || false
       };
@@ -2087,14 +2107,16 @@ try {
     return outcome;
   });
   log(
-    'utrata server hasAcademyAccess ukrywa Akademię i usuwa stare materiały',
+    'utrata server hasAcademyAccess ukrywa Akademię, ale plan lokalny zachowuje akcje panelu',
     academyAccessLoss.before.academyAccess
       && academyAccessLoss.before.academyVisible
       && academyAccessLoss.before.cachedItemCount > 0
       && academyAccessLoss.before.staleMaterialVisible
       && academyAccessLoss.after.checkAccessResult
       && !academyAccessLoss.after.academyAccess
+      && academyAccessLoss.after.panelAccess
       && !academyAccessLoss.after.academyVisible
+      && academyAccessLoss.after.academyGatedAfterPlanChange
       && academyAccessLoss.after.upsellVisible
       && academyAccessLoss.after.consultationShortcutVisible
       && academyAccessLoss.after.materialsCleared
@@ -2258,6 +2280,11 @@ try {
   log('akademia: słownik z wyszukiwaniem', materials.total === materials.glossary && materials.filtered === 1, `${materials.total} pojęć, filtr=${materials.filtered}`);
   log('akademia: Alpha Testy zapisują wynik', materials.score === 6 && /6 \/ 6/.test(materials.result), JSON.stringify({ score: materials.score, result: materials.result }));
   log('akademia: złote zasady bezpieczeństwa', materials.rules === 8, materials.rules + ' zasad');
+  await page.evaluate((saved) => {
+    AV.api.me = saved.me;
+    AV.state.subscription.plan = saved.plan;
+    AV.renderAcademy();
+  }, academyUiFixture);
   const emptyJournal = await page.evaluate(() => {
     const backup = AV.state.trades;
     AV.state.trades = [];
