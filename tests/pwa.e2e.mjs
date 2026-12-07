@@ -97,7 +97,10 @@ try {
   await page.waitForFunction(async () => {
     if (!('serviceWorker' in navigator)) return false;
     const registration = await navigator.serviceWorker.getRegistration();
-    return !!(registration && (registration.active || registration.waiting || registration.installing));
+    // An installing/waiting worker is not yet active. Checking it early
+    // made the following active assertion race even though clients.claim()
+    // completed moments later; wait for actual activation.
+    return !!registration?.active;
   }, null, { timeout: 15000 });
   const sw = await page.evaluate(async () => {
     const registration = await navigator.serviceWorker.getRegistration();

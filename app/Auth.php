@@ -317,25 +317,57 @@ final class Auth
         }
     }
 
-    public function rateLimit(string $name, int $limit, int $windowMs): void
+    public function rateLimit(string $name, int $limit, int $windowMs, ?int $authenticatedUserId = null): void
     {
         $windowSeconds = max(1, (int) floor($windowMs / 1000));
         $windowStart = time() - (time() % $windowSeconds);
         $ip = $this->clientIp();
-        $this->db->execute(
-            'INSERT INTO rate_limits (bucket, ip, window_start, count) VALUES (?, ?, ?, 1)
-             ON DUPLICATE KEY UPDATE
-               count = IF(window_start = VALUES(window_start), count + 1, 1),
-               window_start = VALUES(window_start)',
-            [$name, $ip, $windowStart]
-        );
-        $row = $this->db->queryOne(
-            'SELECT count FROM rate_limits WHERE bucket = ? AND ip = ?',
-            [$name, $ip]
-        );
-        $count = (int) ($row['count'] ?? 0);
-        if ($count > $limit) {
-            Http::json(['error' => 'rate_limited', 'message' => 'Zbyt wiele prób. Spróbuj za chwilę.'], 429);
+        if ($name === 'state-save' && $authenticatedUserId !== null && $authenticatedUserId > 0) {
+            // Different paying customers behind the same NAT must not share a
+            // 180-write budget. Preserve a strict limit per authenticated
+            // user PLUS an independent, larger global IP circuit breaker.
+            // Both counters use one atomic upsert + one read, as before.
+            $userBucket = 'state-save-user';
+            $ipBucket = 'state-save-ip';
+            $userScope = 'u:' . $authenticatedUserId;
+            $this->db->execute(
+                'INSERT INTO rate_limits (bucket, ip, window_start, count)
+                 VALUES (?, ?, ?, 1), (?, ?, ?, 1)
+                 ON DUPLICATE KEY UPDATE
+                   count = IF(window_start = VALUES(window_start), count + 1, 1),
+                   window_start = VALUES(window_start)',
+                [$userBucket, $userScope, $windowStart, $ipBucket, $ip, $windowStart]
+            );
+            $rows = $this->db->query(
+                'SELECT bucket, count FROM rate_limits
+                  WHERE (bucket = ? AND ip = ?) OR (bucket = ? AND ip = ?)',
+                [$userBucket, $userScope, $ipBucket, $ip]
+            );
+            $counts = [];
+            foreach ($rows as $row) {
+                $counts[(string) $row['bucket']] = (int) $row['count'];
+            }
+            if (($counts[$userBucket] ?? PHP_INT_MAX) > $limit
+                || ($counts[$ipBucket] ?? PHP_INT_MAX) > 1200) {
+                Http::json(['error' => 'rate_limited', 'message' => 'Zbyt wiele prób. Spróbuj za chwilę.'], 429);
+            }
+        } else {
+            // Login, OAuth, integration and anonymous rate limits keep the
+            // original per-IP policy unchanged.
+            $this->db->execute(
+                'INSERT INTO rate_limits (bucket, ip, window_start, count) VALUES (?, ?, ?, 1)
+                 ON DUPLICATE KEY UPDATE
+                   count = IF(window_start = VALUES(window_start), count + 1, 1),
+                   window_start = VALUES(window_start)',
+                [$name, $ip, $windowStart]
+            );
+            $row = $this->db->queryOne(
+                'SELECT count FROM rate_limits WHERE bucket = ? AND ip = ?',
+                [$name, $ip]
+            );
+            if ((int) ($row['count'] ?? 0) > $limit) {
+                Http::json(['error' => 'rate_limited', 'message' => 'Zbyt wiele prób. Spróbuj za chwilę.'], 429);
+            }
         }
         if (random_int(1, 100) === 1) {
             try {
