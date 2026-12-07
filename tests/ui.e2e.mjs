@@ -193,24 +193,37 @@ try {
   );
   const pricingOffer = await page.evaluate(() => {
     const purchase = document.querySelector('#auth .plan button[data-buy="solo"]');
-    const demo = document.querySelector('#auth .plan button[data-demo="solo"]');
     const academy = document.querySelector('#auth .plan a[href="https://alphamoves.pl/"]');
+    const heading = document.querySelector('#auth .access-cta-heading');
     return {
       purchase: purchase?.textContent.trim(),
       purchaseType: purchase?.type,
-      demo: demo?.textContent.trim(),
-      demoType: demo?.type,
+      academy: academy?.textContent.trim(),
       academyUrl: academy?.href,
+      heading: heading?.querySelector('strong')?.textContent.trim(),
+      headingPrice: heading?.querySelector('small')?.textContent.trim(),
+      academyPrice: academy?.closest('.plan')?.querySelector('.pr')?.textContent.trim(),
+      vaultPrice: purchase?.closest('.plan')?.querySelector('.pr')?.textContent.trim(),
+      noPreviewButton: !document.querySelector('[data-demo]'),
+      noPreviewCopy: !document.body.textContent.includes('Podgląd planu · demo'),
+      academyUpgradePrice: document.querySelector('#akUp .dim')?.textContent.trim(),
+      noStaleUpgradeClaim: !document.body.textContent.includes('Dopłacasz 119 $'),
       removedDisclaimer: !document.body.textContent.includes('Te przyciski demo nie inicjują płatności'),
       removedAcademyQuestion: !document.body.textContent.includes('Czym jest Akademia Alpha Moves?'),
       soloPlan: !!purchase?.closest('.plan')?.textContent.includes('Dziennik, plan dnia i statystyki')
     };
   });
   log(
-    'oferta Alpha Vault: zakup Stripe, osobny podgląd i dostęp przez Akademię',
-    pricingOffer.purchase?.includes('Kup Alpha Vault') && pricingOffer.purchaseType === 'button'
-      && pricingOffer.demo === 'Podgląd planu · demo' && pricingOffer.demoType === 'button'
+    'oferty: Uzyskaj dostęp, Akademia 250 USD i dwa właściwe przyciski subskrypcji bez demo',
+    pricingOffer.purchase === 'Zasubskrybuj Alpha Vault' && pricingOffer.purchaseType === 'button'
+      && pricingOffer.academy === 'Zasubskrybuj Akademię'
       && pricingOffer.academyUrl === 'https://alphamoves.pl/'
+      && pricingOffer.heading === 'Uzyskaj dostęp'
+      && pricingOffer.headingPrice === 'Akademia · 250 $ / miesiąc'
+      && pricingOffer.academyPrice.includes('250 $')
+      && pricingOffer.vaultPrice.includes('49 $')
+      && pricingOffer.noPreviewButton && pricingOffer.noPreviewCopy
+      && pricingOffer.academyUpgradePrice.includes('250 $ / miesiąc') && pricingOffer.noStaleUpgradeClaim
       && pricingOffer.removedDisclaimer && pricingOffer.removedAcademyQuestion && pricingOffer.soloPlan,
     JSON.stringify(pricingOffer)
   );
@@ -243,24 +256,6 @@ try {
     checked: [...document.querySelectorAll('#buyM [data-ck]')].every((el) => el.classList.contains('on'))
   }));
   log('zakup Stripe odblokowuje się po wszystkich potwierdzeniach', completedConsent.enabled && completedConsent.checked, JSON.stringify(completedConsent));
-  await page.evaluate(() => document.querySelector('#buyM [data-close="buyM"]')?.click());
-  await page.click('#auth [data-demo="solo"]');
-  const demoModal = await page.evaluate(() => ({
-    visible: document.getElementById('buyM')?.classList.contains('on') || false,
-    mode: AV.buyMode,
-    label: document.getElementById('buyModeLabel')?.textContent.trim(),
-    intro: document.getElementById('buyIntro')?.textContent.trim(),
-    button: document.getElementById('buyGo')?.textContent.trim(),
-    disabled: document.getElementById('buyGo')?.disabled,
-    confirmationsHidden: [...document.querySelectorAll('#buyM [data-ck]')].every((el) => el.hidden)
-  }));
-  log('osobny podgląd demo nie wymusza płatnych zgód',
-    demoModal.visible && demoModal.mode === 'demo'
-      && demoModal.label === 'Podgląd planu · demo'
-      && demoModal.intro.includes('Nie zawierasz subskrypcji')
-      && demoModal.button === 'Kontynuuj podgląd · demo'
-      && !demoModal.disabled && demoModal.confirmationsHidden,
-    JSON.stringify(demoModal));
   await page.evaluate(() => document.querySelector('#buyM [data-close="buyM"]')?.click());
 
   await page.click('#enter');
@@ -3481,7 +3476,7 @@ try {
   const authA11y = await page.evaluate(() => {
     const auth = document.getElementById('auth'), app = document.querySelector('.app');
     const buy = document.querySelector('#auth [data-buy="solo"]');
-    const doc = document.querySelector('#auth [data-demo="solo"]');
+    const academy = document.querySelector('#auth .plan a[href="https://alphamoves.pl/"]');
     const remember = document.getElementById('remember');
     auth.classList.remove('hide');
     AV.syncShellInert();
@@ -3490,7 +3485,7 @@ try {
       hidden: app.getAttribute('aria-hidden') === 'true',
       authInert: auth.hasAttribute('inert'),
       buyButton: buy?.tagName === 'BUTTON',
-      docButton: doc?.tagName === 'BUTTON',
+      academyLink: academy?.tagName === 'A' && academy?.textContent.trim() === 'Zasubskrybuj Akademię',
       rememberRole: remember?.getAttribute('role'),
       rememberTab: remember?.tabIndex,
       rememberChecked: remember?.getAttribute('aria-checked'),
@@ -3500,9 +3495,9 @@ try {
     AV.syncShellInert();
     return { shown, appRestored: !app.hasAttribute('inert') && auth.hasAttribute('inert') };
   });
-  log('auth: panel jest inertny, a zakup i podgląd to prawdziwe przyciski',
+  log('auth: panel jest inertny, zakup jest przyciskiem, Akademia ma prawdziwy link',
     authA11y.shown.inert && authA11y.shown.hidden && !authA11y.shown.authInert
-      && authA11y.shown.buyButton && authA11y.shown.docButton && authA11y.shown.rememberRole === 'switch'
+      && authA11y.shown.buyButton && authA11y.shown.academyLink && authA11y.shown.rememberRole === 'switch'
       && authA11y.shown.rememberTab === 0 && authA11y.shown.rememberChecked === authA11y.shown.rememberExpected
       && authA11y.appRestored,
     JSON.stringify(authA11y));
