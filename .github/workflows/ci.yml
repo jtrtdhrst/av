@@ -115,11 +115,6 @@ jobs:
           ALPHA_VAULT_CONFIG: tests/config.test.json
         run: php app/db/migrate.php
 
-      - name: Lazy PHP bootstrap regression
-        env:
-          ALPHA_VAULT_CONFIG: tests/config.test.json
-        run: php tests/bootstrap-lazy.test.php
-
       - name: MCP migration upgrade regression
         env:
           ALPHA_VAULT_CONFIG: tests/config.test.json
@@ -197,6 +192,11 @@ jobs:
 
       - name: Demo state tests
         run: php tests/demo-state.test.php
+
+      - name: Lazy PHP bootstrap regression
+        env:
+          ALPHA_VAULT_CONFIG: tests/config.test.json
+        run: php tests/bootstrap-lazy.test.php
 
       - name: Wearables E2E
         env:
