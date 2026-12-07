@@ -10,13 +10,14 @@ if (!is_string($appDir) || !is_dir($appDir)) {
     exit;
 }
 
-// The public HTML shell must not compete with authenticated API requests for
-// LH.pl's limited MySQL connections. Keep the same Config validation, CSP,
-// no-store policy and versioned JS response, but skip DB/Auth initialization
-// for the root route. All other routes retain the original bootstrap.
-$isHomepage = (parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH) ?: '/') === '/';
+// Public HTML and read-only market prices need no MySQL connection.
+// Preserve all security headers and the full bootstrap for authenticated APIs.
+$requestPath = parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH) ?: '/';
+$requestMethod = strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET'));
+$isHomepage = $requestPath === '/';
+$isPublicQuotes = $requestPath === '/api/quotes' && $requestMethod === 'GET';
 try {
-    if ($isHomepage) {
+    if ($isHomepage || $isPublicQuotes) {
         require_once $appDir . '/Config.php';
         require_once $appDir . '/Http.php';
         $config = \AlphaVault\Config::load(dirname($appDir));
@@ -35,6 +36,21 @@ try {
 
 $method = \AlphaVault\Http::method();
 $path = \AlphaVault\Http::path();
+
+// Quotes are public, read-only and already use a file cache. Serving them
+// without PDO preserves the JSON contract while freeing MySQL slots for users.
+if ($isPublicQuotes) {
+    require_once $appDir . '/Quotes.php';
+    $requested = [];
+    foreach (explode(',', (string) ($_GET['symbols'] ?? '')) as $label) {
+        $label = trim($label);
+        if ($label !== '') {
+            $requested[] = $label;
+        }
+    }
+    $quotes = new \AlphaVault\Quotes($config->quotesCacheFile, $config->quotesBase, $config->quotesTtl);
+    \AlphaVault\Http::json($quotes->get($requested));
+}
 
 if ($path === '/favicon.ico') {
     http_response_code(204);
