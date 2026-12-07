@@ -316,7 +316,7 @@ function av_handle_api(Config $config, Db $db, Auth $auth, ?array $user, string 
         if ($path === '/api/state' && $method === 'PUT') {
             $current = $auth->requireAuth($user);
             $auth->requireSameOrigin();
-            $auth->rateLimit('state-save', 180, 60000);
+            $auth->rateLimit('state-save', 180, 60000, (int) $current['id']);
             $body = Http::readJsonBody($config->maxStateBytes);
             $ownerId = isset($body['ownerId']) && is_numeric($body['ownerId']) ? (int) $body['ownerId'] : null;
             if ($ownerId !== null && $ownerId !== (int) $current['id']) {
