@@ -13,6 +13,10 @@
 
   AV.state = null;
   AV._saveTimer = null;
+  // Exact last server-acknowledged snapshot. Used only to skip redundant
+  // best-effort unload writes; never used to serve or authorize reads.
+  AV._lastUploadedStateJSON = null;
+  AV._lastUploadedUserId = null;
   AV.api = {
     online: false,
     authenticated: false,
@@ -535,6 +539,9 @@
   };
 
   AV.bootstrap = async () => {
+    // Authentication can switch during the lifetime of a page.
+    AV._lastUploadedStateJSON = null;
+    AV._lastUploadedUserId = null;
     AV.api.accessDenied = false;
     AV.api.online = false;
     AV.api.authenticated = false;
@@ -801,6 +808,7 @@
     AV.api.pushing = true;
     let succeeded = false;
     try {
+      const submittedStateJSON = JSON.stringify(AV.state);
       const res = await AV.apiFetch('/api/state', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
@@ -821,6 +829,7 @@
           // survive a benign race instead of being silently reverted.
           if (typeof payload.revision === 'number') {
             AV.api.revision = payload.revision;
+            const retryStateJSON = JSON.stringify(AV.state);
             const retry = await AV.apiFetch('/api/state', {
               method: 'PUT',
               headers: { 'Content-Type': 'application/json' },
@@ -829,6 +838,8 @@
             if (retry.ok) {
               const retryPayload = await retry.json();
               if (typeof retryPayload.revision === 'number') AV.api.revision = retryPayload.revision;
+              AV._lastUploadedStateJSON = retryStateJSON;
+              AV._lastUploadedUserId = AV.currentUserId;
               succeeded = true;
               return true;
             }
@@ -864,6 +875,8 @@
       AV.api.lastSavedAt = Date.now();
       AV.api.lastError = null;
       AV.api.saveError = null;
+      AV._lastUploadedStateJSON = submittedStateJSON;
+      AV._lastUploadedUserId = AV.currentUserId;
       AV.updateEnvBadge();
       succeeded = true;
       return true;
@@ -893,12 +906,27 @@
   AV.flushState = () => {
     if (!AV.api.online || !AV.api.authenticated || !AV.api.ready || !AV.currentUserId) return;
     try {
+      // A hidden/pagehide pair previously sent the full state even after a
+      // confirmed autosave, wasting PHP workers, DB parsing and rate-limit
+      // slots. Compare exact state bytes, not a collision-prone short hash:
+      // untracked direct mutations must still get their last-chance write.
+      const currentStateJSON = JSON.stringify(AV.state);
+      if (AV._lastUploadedUserId === AV.currentUserId
+        && AV._lastUploadedStateJSON !== null
+        && currentStateJSON === AV._lastUploadedStateJSON) return;
+      const body = JSON.stringify({
+        state: AV.state, baseRevision: AV.api.revision, ownerId: AV.currentUserId
+      });
+      // Browsers reject keepalive payloads above a shared 64 KiB budget.
+      // For larger states, attempt an ordinary PUT instead of a guaranteed
+      // oversized-keepalive failure. Normal autosave remains the durable path.
+      const keepalive = new Blob([body]).size <= 60 * 1024;
       fetch('/api/state', {
         method: 'PUT',
         credentials: 'same-origin',
-        keepalive: true,
+        keepalive,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ state: AV.state, baseRevision: AV.api.revision, ownerId: AV.currentUserId })
+        body
       }).catch(() => {});
     } catch {}
   };
