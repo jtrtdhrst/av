@@ -215,6 +215,12 @@ jobs:
           cat /tmp/php-server.log
           exit 1
 
+      - name: Hidden-tab background refresh browser E2E
+        env:
+          APP_URL: http://127.0.0.1:4173
+          CHROME_PATH: /usr/bin/google-chrome
+        run: node tests/hidden-background-refresh.e2e.mjs
+
       - name: Browser quote-polling E2E (hidden vs visible tabs)
         env:
           APP_URL: http://127.0.0.1:4173

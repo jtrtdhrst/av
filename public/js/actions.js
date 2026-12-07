@@ -3225,11 +3225,13 @@
       if (!AV.isLoggedIn()) return;
       const day = AV.warsawDateKey(new Date());
       if (day !== acadDay) { acadDay = day; AV.renderAcademy(); }
-      if (AV.currentView === 'akad') AV.loadEvents();
+      if (document.visibilityState === 'visible' && AV.currentView === 'akad') AV.loadEvents();
     }, 60000);
-    setInterval(() => { if (AV.isLoggedIn() && AV.currentView !== 'akad') AV.loadEvents(); }, 300000);
-    setInterval(() => { if (AV.isLoggedIn()) AV.loadMacroEvents(); }, 300000);
-    setInterval(() => { if (AV.isLoggedIn()) AV.loadWearables(); }, 300000);
+    // Visibility restoration already refreshes events, macro calendar and
+    // wearables below. Avoid consuming PHP/MySQL capacity in background tabs.
+    setInterval(() => { if (document.visibilityState === 'visible' && AV.isLoggedIn() && AV.currentView !== 'akad') AV.loadEvents(); }, 300000);
+    setInterval(() => { if (document.visibilityState === 'visible' && AV.isLoggedIn()) AV.loadMacroEvents(); }, 300000);
+    setInterval(() => { if (document.visibilityState === 'visible' && AV.isLoggedIn()) AV.loadWearables(); }, 300000);
     const roleCheckEvery = Math.max(300, Number(AV.api.roleRecheckSeconds) || 300) * 1000 + 15000;
     setInterval(() => { if (AV.api.online && AV.api.authenticated) AV.checkAccess(); }, roleCheckEvery);
     document.addEventListener('visibilitychange', () => {
