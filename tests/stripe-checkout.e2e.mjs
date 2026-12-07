@@ -44,9 +44,21 @@ try {
   assert.equal(await page.locator('#buyGo').textContent(), 'Kontynuuj podgląd · demo');
   assert.equal(await page.locator('#buyGo').isEnabled(), true);
   assert.equal(await page.locator('#buyM [data-ck]:visible').count(), 0);
+  const stateBeforePreview = await page.evaluate(() => JSON.stringify({
+    subscription: AV.state.subscription,
+    entitlement: AV.api.me?.subscription ?? null,
+    authenticated: AV.api.authenticated
+  }));
   await page.click('#buyGo');
-  assert.equal(await page.locator('#activateDemo').isVisible(), true);
-  // Preview only: never click "activateDemo" and never create subscriptions.
+  assert.match(await page.locator('#gBody').textContent(), /Nie zawierasz subskrypcji/);
+  assert.match(await page.locator('#gBody').textContent(), /BingX/);
+  assert.equal(await page.locator('#activateDemo').count(), 0, 'preview must not offer activating a fake subscription');
+  const stateAfterPreview = await page.evaluate(() => JSON.stringify({
+    subscription: AV.state.subscription,
+    entitlement: AV.api.me?.subscription ?? null,
+    authenticated: AV.api.authenticated
+  }));
+  assert.equal(stateAfterPreview, stateBeforePreview, 'preview must not mutate subscription, entitlement or authentication');
   await page.locator('[data-gclose]').last().click();
 
   await page.click('#auth [data-buy="solo"]');

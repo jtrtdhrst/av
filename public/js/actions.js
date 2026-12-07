@@ -3028,16 +3028,7 @@
       }
       if (AV.buyMode !== 'demo') return;
       $('#buyM').classList.remove('on');
-      AV.openModal('<div class="eyebrow">Podgląd planu · demo</div><h1 style="font-size:26px;margin-top:6px">Podgląd planu</h1><p class="mut" style="margin-top:10px;line-height:1.6">Możesz aktywować plan demonstracyjny, żeby sprawdzić panel. Nie zawierasz subskrypcji.</p><div style="display:flex;gap:10px;justify-content:flex-end;margin-top:22px"><button class="btn g" data-gclose>Anuluj</button><button class="btn p" id="activateDemo">Aktywuj plan demo</button></div>', { maxWidth: '520px' });
-      $('#activateDemo').onclick = () => {
-        AV.state.subscription.plan = 'solo';
-        AV.state.subscription.expired = false;
-        AV.state.subscription.until = AV.dateKey(AV.addDays(new Date(), 30));
-        AV.state.subscription.renewedAt = Date.now();
-        AV.saveNow(); $('#buyM').classList.remove('on'); AV.closeModal();
-        AV.setPlan(true, true); AV.renderAll();
-        AV.toast('Plan demo aktywowany: Alpha Vault');
-      };
+      AV.openModal('<div class="eyebrow">Podgląd planu · demo</div><h1 style="font-size:26px;margin-top:6px">Alpha Vault</h1><p class="mut" style="margin-top:10px;line-height:1.6">Przeglądasz zakres planu. Nie zawierasz subskrypcji, nie rozpoczynasz płatności i nie zmieniasz dostępu do swojego konta.</p><ul style="margin-top:16px;line-height:1.8;text-align:left"><li>Dziennik, plan dnia i statystyki</li><li>Mentor i wyłącznik bezpieczeństwa</li><li>Kalkulator i PIT-38</li><li>BingX</li><li>Odznaki i raporty tygodnia</li></ul><div style="display:flex;justify-content:flex-end;margin-top:22px"><button type="button" class="btn g" data-gclose>Zamknij podgląd</button></div>', { maxWidth: '520px' });
     });
     const qaRoot = $('#qa');
     qaRoot?.addEventListener('click', (e) => {
