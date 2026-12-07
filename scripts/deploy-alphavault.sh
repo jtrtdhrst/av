@@ -196,6 +196,11 @@ fi
 ls -1t "$BACKUP_DIR"/*-public.tar.gz 2>/dev/null | tail -n +6 | xargs -r rm -f || true
 ls -1t "$BACKUP_DIR"/*-app.tar.gz 2>/dev/null | tail -n +6 | xargs -r rm -f || true
 REMOTE
+  # Marker exists only after a complete pre-write backup on the release runner.
+  # It allows the workflow to rollback safely on a later deploy/probe failure.
+  if [ -n "${GITHUB_WORKSPACE:-}" ]; then
+    printf '%s\n' "$TS" > "$GITHUB_WORKSPACE/.av-release-backup-created"
+  fi
 fi
 
 log "Preparing remote directories..."
