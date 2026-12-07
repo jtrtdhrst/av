@@ -1200,12 +1200,25 @@ try {
     await page.waitForFunction(() => AV.calc.balanceLinked === false);
     await page.waitForFunction(() => AV.state.calc?.balanceLinked === false && Number(AV.state.calc.bal) === 777);
     calcSyncChecks.persistedOverride = await page.evaluate(async () => {
+      // A balance-change autosave can still be in flight when the user types
+      // the manual override. A concurrent push returns false while marking
+      // the state dirty; verify committed server state, not just that return.
       clearTimeout(AV._pushTimer);
-      const pushed = await AV.pushStateImmediate();
-      const response = await fetch('/api/state', { cache: 'no-store' });
-      if (!response.ok) return false;
-      const state = (await response.json()).state;
-      return pushed && state?.calc?.balanceLinked === false && Number(state.calc.bal) === 777;
+      if (!(await AV.waitForPushIdle(15000))) return false;
+      for (let attempt = 0; attempt < 4; attempt++) {
+        clearTimeout(AV._pushTimer);
+        if (!(await AV.waitForPushIdle(15000))) return false;
+        await AV.pushStateImmediate();
+        const response = await fetch('/api/state', { cache: 'no-store' });
+        if (response.ok) {
+          const state = (await response.json()).state;
+          if (state?.calc?.balanceLinked === false && Number(state.calc.bal) === 777) {
+            return true;
+          }
+        }
+        await new Promise((resolve) => setTimeout(resolve, 200));
+      }
+      return false;
     });
     await page.reload({ waitUntil: 'load' });
     await page.waitForFunction(() => window.AV?.ready && AV.api.authenticated, null, { timeout: 15000 });
