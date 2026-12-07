@@ -1200,6 +1200,12 @@ try {
     await page.waitForFunction(() => AV.calc.balanceLinked === false);
     await page.waitForFunction(() => AV.state.calc?.balanceLinked === false && Number(AV.state.calc.bal) === 777);
     calcSyncChecks.persistedOverride = await page.evaluate(async () => {
+      // A prior account write can still be in-flight. In that case
+      // pushStateImmediate() returns false and queues a dirty follow-up,
+      // although the override is eventually persisted (and reload succeeds).
+      // Wait for that write before asserting the result of our own PUT.
+      clearTimeout(AV._pushTimer);
+      if (!await AV.waitForPushIdle(15000)) return false;
       clearTimeout(AV._pushTimer);
       const pushed = await AV.pushStateImmediate();
       const response = await fetch('/api/state', { cache: 'no-store' });
