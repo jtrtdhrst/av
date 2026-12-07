@@ -206,6 +206,8 @@ try {
       vaultPrice: purchase?.closest('.plan')?.querySelector('.pr')?.textContent.trim(),
       noPreviewButton: !document.querySelector('[data-demo]'),
       noPreviewCopy: !document.body.textContent.includes('Podgląd planu · demo'),
+      academyUpgradePrice: document.querySelector('#akUp .dim')?.textContent.trim(),
+      noStaleUpgradeClaim: !document.body.textContent.includes('Dopłacasz 119 $'),
       removedDisclaimer: !document.body.textContent.includes('Te przyciski demo nie inicjują płatności'),
       removedAcademyQuestion: !document.body.textContent.includes('Czym jest Akademia Alpha Moves?'),
       soloPlan: !!purchase?.closest('.plan')?.textContent.includes('Dziennik, plan dnia i statystyki')
@@ -221,6 +223,7 @@ try {
       && pricingOffer.academyPrice.includes('250 $')
       && pricingOffer.vaultPrice.includes('49 $')
       && pricingOffer.noPreviewButton && pricingOffer.noPreviewCopy
+      && pricingOffer.academyUpgradePrice.includes('250 $ / miesiąc') && pricingOffer.noStaleUpgradeClaim
       && pricingOffer.removedDisclaimer && pricingOffer.removedAcademyQuestion && pricingOffer.soloPlan,
     JSON.stringify(pricingOffer)
   );
