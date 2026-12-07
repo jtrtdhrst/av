@@ -1957,7 +1957,7 @@ try {
 
   // akademia
   const academyUiFixture = await page.evaluate(() => {
-    const saved = { me: AV.api.me, plan: AV.state.subscription.plan };
+    const saved = { me: AV.api.me, plan: AV.state.subscription.plan, isDemo: AV.state.user.isDemo };
     AV.api.me = {
       ...(saved.me || {}),
       isDemo: false,
@@ -1969,6 +1969,7 @@ try {
       }
     };
     AV.state.subscription.plan = 'full';
+    AV.state.user.isDemo = false;
     AV.renderAcademy();
     return saved;
   });
@@ -2283,6 +2284,7 @@ try {
   await page.evaluate((saved) => {
     AV.api.me = saved.me;
     AV.state.subscription.plan = saved.plan;
+    AV.state.user.isDemo = saved.isDemo;
     AV.renderAcademy();
   }, academyUiFixture);
   const emptyJournal = await page.evaluate(() => {
