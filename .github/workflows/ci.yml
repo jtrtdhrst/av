@@ -115,6 +115,11 @@ jobs:
           ALPHA_VAULT_CONFIG: tests/config.test.json
         run: php app/db/migrate.php
 
+      - name: Shared-NAT state-save quota regression
+        env:
+          ALPHA_VAULT_CONFIG: tests/config.test.json
+        run: php tests/rate-limit-nat.test.php
+
       - name: DB single-row query regression
         env:
           ALPHA_VAULT_CONFIG: tests/config.test.json
