@@ -2998,8 +2998,8 @@
         });
         $('#buyGo').disabled = !isDemo;
         AV.setText('#buyGo', isDemo ? 'Kontynuuj podgląd · demo' : 'Przejdź do płatności · Stripe');
-        AV.syncA11y();
         $('#buyM').classList.add('on');
+        AV.syncA11y();
         return;
       }
       const ck = e.target.closest('#buyM [data-ck]');
