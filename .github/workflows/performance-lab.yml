@@ -7,12 +7,14 @@ on:
       - ".github/workflows/performance-lab.yml"
       - "tests/seed-performance-fixture.php"
       - "tests/performance-load.mjs"
+      - "tests/performance-write.mjs"
   push:
     branches: [main]
     paths:
       - ".github/workflows/performance-lab.yml"
       - "tests/seed-performance-fixture.php"
       - "tests/performance-load.mjs"
+      - "tests/performance-write.mjs"
   workflow_dispatch:
 
 permissions:
@@ -107,12 +109,17 @@ jobs:
       - name: Authenticated read load at 10 25 50 100 200 virtual users
         run: node tests/performance-load.mjs
 
+      - name: Authenticated write diagnostics at 200 users
+        run: node tests/performance-write.mjs
+
       - name: Attach summarized lab results
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: isolated-capacity-lab
-          path: tests/performance-results.json
+          path: |
+            tests/performance-results.json
+            tests/performance-write-results.json
           retention-days: 14
           if-no-files-found: warn
 
