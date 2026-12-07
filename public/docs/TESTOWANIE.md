@@ -300,7 +300,7 @@ Migracje: `php app/db/migrate.php` na czystej bazie tworzy wszystkie tabele z `d
 - emocja + ocena + zdjęcie zapisane w ≤ 10 s (mierzone `AV.ui.qaLastSeconds`),
 - stały przycisk zapisu na telefonie,
 - push przez CDP `ServiceWorker.deliverPushMessage`,
-- offline: powłoka aplikacji z cache service workera.
+- offline: powłoka i JS gotowe (`AV.ready`) z cache service workera; bez weryfikacji serwera bramka logowania pozostaje widoczna.
 
 To emulacja Chromium. Instalacja na fizycznym iPhone (Safari → Do ekranu początkowego) i powiadomienia iOS wymagają testu ręcznego; patrz „Czego testy nie obejmują”.
 

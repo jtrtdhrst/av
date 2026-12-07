@@ -358,6 +358,8 @@ To celowy fallback, nie drugi równoległy backend.
 | Mobile 390 px | ✅ | menu „☰” zamiast poziomej listy; wszystkie widoki bez treści poza ekranem i bez poziomego przewijania (E2E dla 390 i 1024 px); gridy zwężają się do `minmax(0,1fr)` |
 | Push serwerowy | ⛔ | brak serwerowego źródła zdarzeń o zamknięciu transakcji; handler `push` w service workerze jest gotowy i testowany przez CDP. Wdrożyć razem z auto-importem z giełd. |
 
+Po offline reloadzie cache zapewnia działającą powłokę, ale lokalny marker sesji nie potwierdza autoryzacji: do czasu odpowiedzi serwera bramka logowania pozostaje widoczna.
+
 Powiadomienie o zamknięciu powstaje po stronie klienta, więc działa, gdy panel jest otwarty albo gdy transakcję zamyka się w panelu. Powiadomienie „po zamknięciu na giełdzie” przy zamkniętej aplikacji wymaga workera giełdowego i Web Push z VAPID — to osobny zakres.
 
 ---

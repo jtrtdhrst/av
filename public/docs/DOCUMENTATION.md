@@ -763,6 +763,7 @@ Zasady:
 - `pwa.js` rejestruje `/sw.js`, obsługuje `beforeinstallprompt`, `appinstalled` i przyciski `[data-install]`, `[data-pwa-notify]`.
 - `/` (przez `index.php`) dokleja do skryptów `?v=<max mtime js>`; zmiana JS zmienia URL, więc cache-first service workera nie poda starej wersji po deployu.
 - `sw.js` cache'uje powłokę (HTML/JS/ikony), ale **nie** cache'uje `/api/` ani `/auth/`; nawigacja jest network-first z fallbackiem offline.
+- Po przeładowaniu offline lokalny marker sesji nie zastępuje odpowiedzi `/api/me`; bez autoryzacji serwera bootstrap fail-closed i pozostawia bramkę logowania widoczną.
 - `AV.pwa.notify()` używa `registration.showNotification()` (iOS/Android) albo `Notification` w przeglądarce; `notifyTradeClosed()` wysyła deep link `/?qa=<tradeId>`.
 - Nagrania Akademii korzystają najpierw z materiałów Discord (`/api/academy/materials`): kategoria, autor, data i kanoniczny `discordUrl` wiadomości. Dopiero gdy API nie zwróci wpisów, używane są lokalne `state.recordings`. Link YouTube z lokalnego wpisu jest odtwarzany w panelu (iframe), link Discord otwiera wiadomość w nowej karcie; brak linku to pole do jego dodania, bez fałszywego playera.
 - Notowania instrumentów są pobierane dopiero po wejściu w `#/kalkulator`; start nie wysyła trzech zapytań `/api/quotes`.
@@ -956,7 +957,7 @@ narzędzi (79/46). `revision` jest deklaracją commita, nie atestacją kryptogra
 | UI | `tests/ui.e2e.mjs` | fail-closed bootstrap dla 401/offline bez wcześniejszej autoryzacji serwera; demo omija bramkę tylko przy `demoAllowed=true`; etykiety `Podgląd … · demo`, modal/przyciski nie inicjują transakcji (bez wniosków o stanie Stripe/n8n), przycisk modalny ma jawne `type=button`; użytkownik z rolą bez entitlementu zachowuje skrót live/konsultacji, materiały Akademii są ukryte; live na pełną szerokość, konsultacje z focus trapem, widoki/trading/statystyki/Akademia, utrata entitlementu z pełnym odtworzeniem globals; mobile smoke 390×844; `#roleGate` z modalnym focus trapem, dostępną nazwą i dokładnym CTA `https://alphavault.pl/#/pulpit`; brak nieprzechwyconych wyjątków JS | CI po zmianie |
 | UI empty | `tests/ui-empty.e2e.mjs` | 15 scenariuszy: sukces z `[]`, brak karty konsultacji, skrót nadal dostępny, wygasła rezerwacja lokalna ukryta, brak fikcyjnych szczegółów | CI po zmianie |
 | PIT-38 | `tests/tax.e2e.mjs` | rok podatkowy, nadwyżka, neutrale/forex, CSV i PDF, wpłaty z kursem NBP, pomijanie zdarzeń bez daty/kursu/ujemnych, tekstowy carry, saldo konta, ostrzeżenie w UI | CI po zmianie |
-| PWA mobile | `tests/pwa.e2e.mjs` | manifest, SW, instalacja, powiadomienie, deep link, 10 s, push, offline, brak przepełnienia 15 widoków przy 390 i 1024 px | PASS |
+| PWA mobile | `tests/pwa.e2e.mjs` | manifest, SW, instalacja, powiadomienie, deep link, 10 s, push, offline shell i JS gotowe z widoczną bramką bez autoryzacji serwera, brak przepełnienia 15 widoków przy 390 i 1024 px | PASS |
 | Urządzenia | `tests/wearables.e2e.mjs` | OAuth2 + PKCE Oura, rotacja tokenów i klucza, statusy, Apple, UI, bezpieczeństwo, wyłączenie Garmin/Whoop | PASS |
 | Konfiguracja urządzeń | `tests/wearables-config.test.php` | lista dostawców, brak fallbacku klucza, start OAuth 503, gotowość po ustawieniu klucza | 5/5 PASS |
 | Dokumentacja | `tests/docs.test.mjs` | linki, sekcje, spójność kopii publicznych | PASS |
