@@ -30,6 +30,7 @@ function percentile(sorted, q) {
 for (const n of levels) {
   const values = [];
   const failures = [];
+  const byEndpoint = Object.fromEntries(endpoints.map(x => [x, []]));
   let bytes = 0;
   let completed = 0;
   const start = performance.now();
@@ -55,7 +56,9 @@ for (const n of levels) {
           } else if (endpoint === '/api/state' && Number(data.userId) !== Number(user.id)) {
             failures.push({ endpoint, status: 'state_leak' });
           } else {
-            values.push(performance.now() - sent);
+            const latency = performance.now() - sent;
+            values.push(latency);
+            byEndpoint[endpoint].push(latency);
             completed++;
             bytes += Buffer.byteLength(raw);
           }
@@ -84,6 +87,13 @@ for (const n of levels) {
     p95Ms: percentile(values, 0.95),
     p99Ms: percentile(values, 0.99),
     megabytesReturned: Number((bytes / 1048576).toFixed(2)),
+    endpointP95Ms: Object.fromEntries(endpoints.map(endpoint => {
+      const sorted = byEndpoint[endpoint].slice().sort((a, b) => a - b);
+      return [endpoint, percentile(sorted, 0.95)];
+    })),
+    endpointErrors: Object.fromEntries(endpoints.map(endpoint => [
+      endpoint, failures.filter(x => x.endpoint === endpoint).length
+    ])),
     failureTypes: [...new Set(failures.map(x => String(x.status)))].slice(0, 10)
   };
   results.push(record);
