@@ -2978,26 +2978,22 @@
     $('#qa')?.addEventListener('click', (e) => { if (e.target.id === 'qa') $('#qa').classList.remove('on'); });
     document.addEventListener('click', (e) => {
       const buy = e.target.closest('[data-buy="solo"]');
-      const demo = e.target.closest('[data-demo="solo"]');
-      if (buy || demo) {
+      if (buy) {
         e.preventDefault();
-        const isDemo = Boolean(demo);
         AV.buyPlan = 'solo';
-        AV.buyMode = isDemo ? 'demo' : 'checkout';
-        AV.setText('#buyModeLabel', isDemo ? 'Podgląd planu · demo' : 'Zakup subskrypcji · Stripe');
+        AV.buyMode = 'checkout';
+        AV.setText('#buyModeLabel', 'Zakup subskrypcji · Stripe');
         AV.setText('#buyT', 'Alpha Vault');
         AV.setText('#buyP', '49 $ / miesiąc');
-        AV.setText('#buyIntro', isDemo
-          ? 'To demonstracyjny podgląd. Nie zawierasz subskrypcji ani nie odnawiasz rzeczywistego dostępu.'
-          : 'Po potwierdzeniu warunków przejdziesz do bezpiecznej płatności w Stripe. Subskrypcja jest miesięczna.');
+        AV.setText('#buyIntro', 'Po potwierdzeniu warunków przejdziesz do bezpiecznej płatności w Stripe. Subskrypcja jest miesięczna.');
         $$('#buyM [data-ck]').forEach((c) => {
           c.classList.remove('on');
-          c.hidden = isDemo;
-          c.style.display = isDemo ? 'none' : '';
+          c.hidden = false;
+          c.style.display = '';
           c.setAttribute('aria-checked', 'false');
         });
-        $('#buyGo').disabled = !isDemo;
-        AV.setText('#buyGo', isDemo ? 'Kontynuuj podgląd · demo' : 'Przejdź do płatności · Stripe');
+        $('#buyGo').disabled = true;
+        AV.setText('#buyGo', 'Przejdź do płatności · Stripe');
         $('#buyM').classList.add('on');
         AV.syncA11y();
         return;
@@ -3018,17 +3014,11 @@
     });
     $('#buyGo')?.addEventListener('click', () => {
       const button = $('#buyGo');
-      if (button.disabled) return;
-      if (AV.buyMode === 'checkout') {
-        if ($$('#buyM [data-ck]').some((x) => !x.classList.contains('on'))) return;
-        const stripeUrl = new URL(button.dataset.stripeUrl);
-        if (stripeUrl.protocol !== 'https:' || stripeUrl.hostname !== 'buy.stripe.com') return;
-        window.location.assign(stripeUrl.href);
-        return;
-      }
-      if (AV.buyMode !== 'demo') return;
-      $('#buyM').classList.remove('on');
-      AV.openModal('<div class="eyebrow">Podgląd planu · demo</div><h1 style="font-size:26px;margin-top:6px">Alpha Vault</h1><p class="mut" style="margin-top:10px;line-height:1.6">Przeglądasz zakres planu. Nie zawierasz subskrypcji, nie rozpoczynasz płatności i nie zmieniasz dostępu do swojego konta.</p><ul style="margin-top:16px;line-height:1.8;text-align:left"><li>Dziennik, plan dnia i statystyki</li><li>Mentor i wyłącznik bezpieczeństwa</li><li>Kalkulator i PIT-38</li><li>BingX</li><li>Odznaki i raporty tygodnia</li></ul><div style="display:flex;justify-content:flex-end;margin-top:22px"><button type="button" class="btn g" data-gclose>Zamknij podgląd</button></div>', { maxWidth: '520px' });
+      if (button.disabled || AV.buyMode !== 'checkout') return;
+      if ($$('#buyM [data-ck]').some((x) => !x.classList.contains('on'))) return;
+      const stripeUrl = new URL(button.dataset.stripeUrl);
+      if (stripeUrl.protocol !== 'https:' || stripeUrl.hostname !== 'buy.stripe.com') return;
+      window.location.assign(stripeUrl.href);
     });
     const qaRoot = $('#qa');
     qaRoot?.addEventListener('click', (e) => {
