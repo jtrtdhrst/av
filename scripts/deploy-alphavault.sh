@@ -196,6 +196,11 @@ fi
 ls -1t "$BACKUP_DIR"/*-public.tar.gz 2>/dev/null | tail -n +6 | xargs -r rm -f || true
 ls -1t "$BACKUP_DIR"/*-app.tar.gz 2>/dev/null | tail -n +6 | xargs -r rm -f || true
 REMOTE
+  # Marker exists only after a complete pre-write backup on the release runner.
+  # It allows the workflow to rollback safely on a later deploy/probe failure.
+  if [ -n "${GITHUB_WORKSPACE:-}" ]; then
+    printf '%s\n' "$TS" > "$GITHUB_WORKSPACE/.av-release-backup-created"
+  fi
 fi
 
 log "Preparing remote directories..."
@@ -203,6 +208,12 @@ ssh "${SSH_OPTS[@]}" "$SSH_TARGET" "mkdir -p '$DEPLOY_PATH' '$APP_PATH/app' '$AP
 
 log "Protecting application directory..."
 printf 'Require all denied\n' | ssh "${SSH_OPTS[@]}" "$SSH_TARGET" "umask 022; cat > '$APP_PATH/.htaccess'; chmod 644 '$APP_PATH/.htaccess'"
+
+# Build the public shell using the checkout JS mtimes; rsync -t preserves those
+# timestamps on LH.pl, so the generated URL versions remain byte-equivalent
+# to the former PHP root handler.
+log "Building static anonymous homepage..."
+php scripts/build-static-shell.php
 
 log "Syncing public frontend..."
 rsync "${RSYNC_FLAGS[@]}" \

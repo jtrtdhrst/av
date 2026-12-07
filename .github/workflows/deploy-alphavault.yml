@@ -178,7 +178,41 @@ jobs:
         run: |
           set -euo pipefail
           chmod +x scripts/deploy-alphavault.sh
-          ./scripts/deploy-alphavault.sh
+          rm -f .av-release-backup-created
+          rollback_if_safe() {
+            if [ "${DRY_RUN:-false}" = "true" ] || [ "${ROLLBACK:-false}" = "true" ]; then
+              return
+            fi
+            if [ ! -f .av-release-backup-created ]; then
+              echo "::error::Backup did not finish, do not roll back to an older release."
+              return
+            fi
+            echo "::warning::Deployment verification failed. Restoring fresh pre-release backup."
+            if ! ROLLBACK=true ./scripts/deploy-alphavault.sh; then
+              echo "::error::Automatic rollback failed; recovery required."
+            fi
+          }
+          if ! ./scripts/deploy-alphavault.sh; then
+            rollback_if_safe
+            exit 1
+          fi
+          if [ "${DRY_RUN:-false}" != "true" ] && [ "${ROLLBACK:-false}" != "true" ]; then
+            # Verify immediately, while SSH credentials and the backup marker
+            # are available, so Apache rewrite/CSP failures trigger rollback.
+            if ! (
+              set -e
+              curl -fsS --max-time 25 https://alphavault.pl/ -o /tmp/av-deploy-shell.html
+              cmp -s public/index.static.html /tmp/av-deploy-shell.html
+              curl -fsSI --max-time 25 https://alphavault.pl/ -o /tmp/av-deploy-shell.headers
+              grep -qi '^X-AlphaVault-Static-Shell: v1' /tmp/av-deploy-shell.headers
+              grep -qi '^Cache-Control: no-store' /tmp/av-deploy-shell.headers
+              grep -qi '^Content-Security-Policy:' /tmp/av-deploy-shell.headers
+              grep -qi '^Strict-Transport-Security:' /tmp/av-deploy-shell.headers
+            ); then
+              rollback_if_safe
+              exit 1
+            fi
+          fi
 
       - name: Verify production E2E
         if: >-
@@ -206,4 +240,12 @@ jobs:
           test "$(curl -sS -o /dev/null -w '%{http_code}' --max-time 25 https://alphavault.pl/api/events)" = "401"
           curl -fsS --max-time 25 https://alphavault.pl/ -o /tmp/alphavault-index.html
           grep -qi "Alpha Vault" /tmp/alphavault-index.html
+          # Serving the public shell must bypass PHP while preserving the exact
+          # body and security headers; fail the release if Apache rewrite is off.
+          cmp -s public/index.static.html /tmp/alphavault-index.html
+          curl -fsSI --max-time 25 https://alphavault.pl/ -o /tmp/alphavault-shell-headers
+          grep -qi '^X-AlphaVault-Static-Shell: v1' /tmp/alphavault-shell-headers
+          grep -qi '^Cache-Control: no-store' /tmp/alphavault-shell-headers
+          grep -qi '^Content-Security-Policy:' /tmp/alphavault-shell-headers
+          grep -qi '^Strict-Transport-Security:' /tmp/alphavault-shell-headers
           echo "Production E2E verification passed."

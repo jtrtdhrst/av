@@ -27,3 +27,6 @@ lh_deploy_key.pub
 known_hosts
 .ssh/
 tests/config.integrations.json
+
+# Generated at deploy time; never commit a stale JS-versioned homepage.
+public/index.static.html

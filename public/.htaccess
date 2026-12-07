@@ -10,6 +10,13 @@ RewriteRule ^ https://%1%{REQUEST_URI} [R=301,L,QSA]
 # Katalog aplikacji i konfiguracji (poza routingiem, niedostępny z WWW).
 RewriteRule ^\.app(/|$) - [F,L]
 
+# Anonymous HTML shell can be served entirely by Apache, without occupying
+# a PHP worker. If the generated file is missing, fall back to index.php.
+# This applies only to GET/HEAD /, preserving all other methods and routes.
+RewriteCond %{REQUEST_METHOD} ^(GET|HEAD)$
+RewriteCond %{DOCUMENT_ROOT}/index.static.html -f
+RewriteRule ^$ index.static.html [L]
+
 # Istniejące pliki i katalogi obsługuje Apache.
 # Wyjątek: /docs/ ma być obsłużone przez front controller (indeks dokumentacji).
 RewriteCond %{REQUEST_FILENAME} -f [OR]
@@ -35,4 +42,14 @@ RewriteRule ^ index.php [L]
   Header always set X-Content-Type-Options "nosniff"
   Header always set X-Frame-Options "DENY"
   Header always set Referrer-Policy "strict-origin-when-cross-origin"
+# The generated entrypoint must retain the exact public PHP shell security
+# policy and no-store behavior. No authentication data is embedded in HTML.
+<Files "index.static.html">
+Header always set Cache-Control "no-store"
+Header always set Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https://cdn.discordapp.com; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+Header always set Permissions-Policy "camera=(), microphone=(), geolocation=()"
+Header always set Cross-Origin-Opener-Policy "same-origin"
+Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains"
+Header always set X-AlphaVault-Static-Shell "v1"
+</Files>
 </IfModule>
