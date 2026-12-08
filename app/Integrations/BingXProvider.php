@@ -105,9 +105,13 @@ final class BingXProvider extends AbstractProvider
             'limit' => '1000',
         ]);
         $this->assertOk($res, 'BingX odrzucił historię rozliczeń.');
-        $rows = $res['data'] ?? [];
-        if (!is_array($rows)) {
-            return [];
+        $rows = $res['data'] ?? null;
+        if (!is_array($rows) || !array_is_list($rows)) {
+            throw new IntegrationException(
+                'invalid_response',
+                'BingX nie zwrócił prawidłowej listy rozliczeń. Nie zapisano niepełnego importu.',
+                502
+            );
         }
         if (count($rows) >= self::MAX_INCOME_ROWS) {
             throw new IntegrationException(
@@ -144,9 +148,13 @@ final class BingXProvider extends AbstractProvider
                 'pageSize' => (string) self::POSITION_PAGE_SIZE,
             ]);
             $this->assertOk($res, 'BingX odrzucił historię pozycji dla ' . $symbol . '.');
-            $rows = $res['data']['positionHistory'] ?? [];
-            if (!is_array($rows)) {
-                throw new IntegrationException('invalid_response', 'BingX zwrócił niepoprawną stronę historii pozycji.', 502);
+            $rows = $res['data']['positionHistory'] ?? null;
+            if (!is_array($rows) || !array_is_list($rows)) {
+                throw new IntegrationException(
+                    'invalid_response',
+                    'BingX zwrócił brakującą lub niepoprawną stronę historii pozycji. Nie zapisano niepełnego importu.',
+                    502
+                );
             }
             foreach ($rows as $row) {
                 if (!is_array($row)) {
