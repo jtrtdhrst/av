@@ -793,6 +793,121 @@ try {
       && concurrentPanelSave.arrayCollisionRejected,
     JSON.stringify(concurrentPanelSave));
 
+  // Deferred network responses: regression for an account switch and a late
+  // conflicting edit while a safe retry is already in flight.
+  const deferredSaveGuards = await page.evaluate(async () => {
+    const saved = {
+      apiFetch: AV.apiFetch, userId: AV.currentUserId,
+      generation: AV._sessionGeneration, token: AV._saveRequestToken,
+      state: AV.state, revision: AV.api.revision, me: AV.api.me,
+      ack: AV._lastUploadedStateJSON, ackUser: AV._lastUploadedUserId,
+      blocked: AV._stateConflictBlocked, pushing: AV.api.pushing,
+      dirty: AV.api.dirty, lastError: AV.api.lastError, saveError: AV.api.saveError,
+      lastSavedAt: AV.api.lastSavedAt
+    };
+    const response = (status, data) => ({ status, ok: status >= 200 && status < 300, json: async () => data });
+    const run = async (mode) => {
+      const owner = saved.userId;
+      const base = { meta: { original: 'yes' }, trades: [{ id: 'one', result: 1 }] };
+      const local = { meta: { original: 'yes', mine: 'local' }, trades: [{ id: 'one', result: 1 }] };
+      const remote = { meta: { original: 'yes' }, trades: [{ id: 'one', result: 3 }] };
+      let requestCount = 0;
+      let notifyRetry, releaseRetry;
+      const retryStarted = new Promise((resolve) => { notifyRetry = resolve; });
+      const heldRetry = new Promise((resolve) => { releaseRetry = resolve; });
+      AV.currentUserId = owner;
+      AV._sessionGeneration = saved.generation;
+      AV._saveRequestToken = null;
+      AV._stateConflictBlocked = false;
+      AV.api.pushing = false;
+      AV.api.dirty = false;
+      AV.api.lastError = null;
+      AV.api.saveError = null;
+      AV.state = local;
+      AV.api.revision = 11;
+      AV._lastUploadedStateJSON = JSON.stringify(base);
+      AV._lastUploadedUserId = owner;
+      AV.apiFetch = async (path, opts = {}) => {
+        if (path !== '/api/state') throw new Error('unexpected async save path');
+        if (!opts.method) return response(200, { state: remote, revision: 12, userId: owner });
+        requestCount++;
+        if (requestCount === 1) return response(409, { error: 'revision_conflict', revision: 12, userId: owner });
+        if (requestCount === 2) {
+          notifyRetry();
+          await heldRetry;
+          return response(200, { revision: 13, userId: owner });
+        }
+        throw new Error('unexpected extra write attempt');
+      };
+      const task = AV.pushStateImmediate();
+      await retryStarted;
+      if (mode === 'account') {
+        AV.currentUserId = owner + 1;
+        AV._sessionGeneration++;
+        AV._saveRequestToken = null;
+        AV.api.pushing = false;
+        AV.state = { meta: { ownerB: true }, trades: [] };
+        AV.api.revision = 99;
+        AV._lastUploadedStateJSON = 'account-b-ack';
+        AV._lastUploadedUserId = owner + 1;
+      } else {
+        AV.state.trades[0].result = 2;
+        AV.api.dirty = true;
+      }
+      releaseRetry();
+      const completed = await task;
+      return mode === 'account'
+        ? {
+          oldResponseIgnored: completed === false,
+          stateIsStillB: AV.state?.meta?.ownerB === true,
+          ackStillB: AV._lastUploadedStateJSON === 'account-b-ack',
+          revisionStillB: AV.api.revision === 99,
+          requestCount
+        }
+        : {
+          requiresResolution: completed === false && AV._stateConflictBlocked === true,
+          serverRevisionAcknowledged: AV.api.revision === 13,
+          confirmedTrade: JSON.parse(AV._lastUploadedStateJSON || '{}').trades?.[0]?.result === 3,
+          localDraftPreserved: AV.state?.trades?.[0]?.result === 2,
+          actionableWarning: String(AV.api.saveError || '').includes('nowsza edycja'),
+          requestCount
+        };
+    };
+    try {
+      return { account: await run('account'), late: await run('late') };
+    } finally {
+      AV.apiFetch = saved.apiFetch;
+      AV.currentUserId = saved.userId;
+      AV._sessionGeneration = saved.generation;
+      AV._saveRequestToken = saved.token;
+      AV._stateConflictBlocked = saved.blocked;
+      AV.api.pushing = saved.pushing;
+      AV.api.dirty = saved.dirty;
+      AV.api.lastError = saved.lastError;
+      AV.api.saveError = saved.saveError;
+      AV.api.lastSavedAt = saved.lastSavedAt;
+      AV.api.revision = saved.revision;
+      AV.api.me = saved.me;
+      AV.state = saved.state;
+      AV._lastUploadedStateJSON = saved.ack;
+      AV._lastUploadedUserId = saved.ackUser;
+      AV.updateEnvBadge();
+    }
+  });
+  log('Deferred save: account switch cannot leak A state into B, and late trade edits remain safe',
+    deferredSaveGuards.account.oldResponseIgnored
+      && deferredSaveGuards.account.stateIsStillB
+      && deferredSaveGuards.account.ackStillB
+      && deferredSaveGuards.account.revisionStillB
+      && deferredSaveGuards.account.requestCount === 2
+      && deferredSaveGuards.late.requiresResolution
+      && deferredSaveGuards.late.serverRevisionAcknowledged
+      && deferredSaveGuards.late.confirmedTrade
+      && deferredSaveGuards.late.localDraftPreserved
+      && deferredSaveGuards.late.actionableWarning
+      && deferredSaveGuards.late.requestCount === 2,
+    JSON.stringify(deferredSaveGuards));
+
   // plan: chipy rynku/biasu, poziomy, zatwierdzenie i trwały zapis w MySQL
   await page.click('.navg button[data-v="plan"]');
   const beforeLevels = await page.locator('#lvls .lvl').count();
