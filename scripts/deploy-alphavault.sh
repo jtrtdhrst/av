@@ -51,7 +51,9 @@ if [ "$APP_URL" != "https://alphavault.pl" ]; then
   fail "APP_URL must be exactly https://alphavault.pl for this deployment."
 fi
 
-if [ "$DRY_RUN" != "true" ]; then
+# Restoring a known-good backup only needs authenticated SSH and the
+# locked deployment paths, never app credentials or third-party secrets.
+if [ "$DRY_RUN" != "true" ] && [ "$ROLLBACK" != "true" ]; then
   if [ "${DISCORD_REDIRECT_URI:-}" != "https://alphavault.pl/auth/discord/callback" ]; then
     fail "DISCORD_REDIRECT_URI must be https://alphavault.pl/auth/discord/callback."
   fi
