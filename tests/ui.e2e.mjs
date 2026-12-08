@@ -762,6 +762,17 @@ try {
       result.keptServerOnOverlap = postConflict.state?.meta?.twoTabShared === 'server-' + token;
       result.keptLocalDraftOnOverlap = AV.state?.meta?.twoTabShared === 'client-' + token;
       result.userWarned = String(AV.api.saveError || '').includes('Konflikt');
+      result.blockedRecoveryRejected = !(await AV.pushStateImmediate()) && AV._stateConflictBlocked;
+      const afterRejectedRetry = await load();
+      result.blockedRecoveryProtectedServer =
+        afterRejectedRetry.state?.meta?.twoTabShared === 'server-' + token;
+      // CI-only remote reversion makes the previously blocked local draft safe
+      // to replay. It must be preserved without a blind overwrite.
+      await persist(combined.state, afterRejectedRetry.revision);
+      result.blockedRecoverySucceeded = await AV.pushStateImmediate();
+      const afterSafeRecovery = await load();
+      result.safeRecoverySavedDraft = afterSafeRecovery.state?.meta?.twoTabShared === 'client-' + token;
+      result.safeRecoveryUnblocked = AV._stateConflictBlocked === false;
       result.arrayCollisionRejected = AV.mergeConcurrentState(
         { trades: [{ id: 'a', result: 1 }] },
         { trades: [{ id: 'a', result: 2 }] },
@@ -828,6 +839,11 @@ try {
       && concurrentPanelSave.keptServerOnOverlap
       && concurrentPanelSave.keptLocalDraftOnOverlap
       && concurrentPanelSave.userWarned
+      && concurrentPanelSave.blockedRecoveryRejected
+      && concurrentPanelSave.blockedRecoveryProtectedServer
+      && concurrentPanelSave.blockedRecoverySucceeded
+      && concurrentPanelSave.safeRecoverySavedDraft
+      && concurrentPanelSave.safeRecoveryUnblocked
       && concurrentPanelSave.arrayCollisionRejected
       && concurrentPanelSave.independentTradeEditsMerged
       && concurrentPanelSave.deleteVsEditRejected
