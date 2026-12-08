@@ -172,8 +172,9 @@ if [ "$ROLLBACK" = "true" ]; then
   LATEST_PUBLIC="$BACKUP_DIR/$BACKUP_ID-public.tar.gz"
   LATEST_APP="$BACKUP_DIR/$BACKUP_ID-app.tar.gz"
   # Verify the same immutable pair before touching either live directory.
-  ssh "${SSH_OPTS[@]}" "$SSH_TARGET" "test -s '$LATEST_PUBLIC' && test -s '$LATEST_APP'" \\
-    || fail "The requested pre-release backup pair is missing; refusing stale restore."
+  if ! ssh "${SSH_OPTS[@]}" "$SSH_TARGET" "test -s '$LATEST_PUBLIC' && test -s '$LATEST_APP'"; then
+    fail "The requested pre-release backup pair is missing; refusing stale restore."
+  fi
   log "Restoring verified backup pair: $BACKUP_ID"
   ssh "${SSH_OPTS[@]}" "$SSH_TARGET" "tar -xzf '$LATEST_PUBLIC' -C '$(dirname "$DEPLOY_PATH")' && tar -xzf '$LATEST_APP' -C '$(dirname "$APP_PATH")'"
   health_check
