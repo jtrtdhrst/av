@@ -1021,6 +1021,55 @@ try {
       && reloadSessionFence.ackBelongsToB,
     JSON.stringify(reloadSessionFence));
 
+  const reloadLocalEditFence = await page.evaluate(async () => {
+    const saved = {
+      apiFetch: AV.apiFetch, userId: AV.currentUserId,
+      generation: AV._sessionGeneration, state: AV.state, revision: AV.api.revision,
+      ack: AV._lastUploadedStateJSON, ackUser: AV._lastUploadedUserId,
+      blocked: AV._stateConflictBlocked
+    };
+    let unlock, signalReady;
+    const ready = new Promise((resolve) => { signalReady = resolve; });
+    const slowResponse = new Promise((resolve) => { unlock = resolve; });
+    try {
+      AV._stateConflictBlocked = false;
+      AV.state = { meta: { original: 'yes' } };
+      AV.api.revision = 42;
+      AV._lastUploadedStateJSON = JSON.stringify(AV.state);
+      AV._lastUploadedUserId = AV.currentUserId;
+      AV.apiFetch = async () => { signalReady(); return slowResponse; };
+      const pending = AV.reloadStateFromServer();
+      await ready;
+      AV.state.meta.localEditWhileWaiting = 'preserve-me';
+      unlock({
+        ok: true, status: 200,
+        json: async () => ({ userId: saved.userId, revision: 43, state: { meta: { olderServer: true } } })
+      });
+      const result = await pending;
+      return {
+        responseIgnored: result === false,
+        localEditPreserved: AV.state.meta.localEditWhileWaiting === 'preserve-me',
+        revisionUnchanged: AV.api.revision === 42,
+        ackUnchanged: AV._lastUploadedStateJSON === JSON.stringify({ meta: { original: 'yes' } })
+      };
+    } finally {
+      AV.apiFetch = saved.apiFetch;
+      AV.currentUserId = saved.userId;
+      AV._sessionGeneration = saved.generation;
+      AV.state = saved.state;
+      AV.api.revision = saved.revision;
+      AV._lastUploadedStateJSON = saved.ack;
+      AV._lastUploadedUserId = saved.ackUser;
+      AV._stateConflictBlocked = saved.blocked;
+    }
+  });
+  log('Server reload cannot erase a local edit made while same-user GET is pending',
+    reloadLocalEditFence.responseIgnored
+      && reloadLocalEditFence.localEditPreserved
+      && reloadLocalEditFence.revisionUnchanged
+      && reloadLocalEditFence.ackUnchanged,
+    JSON.stringify(reloadLocalEditFence));
+
   // plan: chipy rynku/biasu, poziomy, zatwierdzenie i trwały zapis w MySQL
   await page.click('.navg button[data-v="plan"]');
   const beforeLevels = await page.locator('#lvls .lvl').count();
