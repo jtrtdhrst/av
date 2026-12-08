@@ -272,7 +272,8 @@ final class Metrics
 
     /**
      * Per-realization amounts. trade.result is cumulative, so subtract only the
-     * individually dated partial legs before assigning its remainder to closedAt.
+     * partial legs (falling back to trade.date when at is absent) before
+     * assigning only the remaining result to closedAt.
      *
      * @return list<array{date:string,result:float,kind:string}>
      */
@@ -286,7 +287,8 @@ final class Metrics
                 if (!is_array($partial)) {
                     continue;
                 }
-                $date = self::validTimestamp((string) ($partial['at'] ?? ''));
+                $date = self::validTimestamp((string) ($partial['at'] ?? ''))
+                    ?? self::validTimestamp((string) ($trade['date'] ?? ''));
                 $result = self::finiteNumber($partial['result'] ?? null);
                 if ($date === null || $result === null || !is_finite($datedPartialTotal + $result)) {
                     continue;

@@ -19,34 +19,37 @@
     return Number.isFinite(n) ? n : fallback;
   };
   const clamp = (n, a, b) => Math.min(b, Math.max(a, n));
-  const startOfDay = (d) => {
-    const x = new Date(d);
-    x.setHours(0, 0, 0, 0);
-    return x;
+  // Interpret every prop challenge calendar day in the same timezone as
+  // the PHP engine. The UTC date returned below is a calendar-day token,
+  // not a timestamp of a real position close.
+  const WARSAW_DAY = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Europe/Warsaw', year: 'numeric', month: '2-digit', day: '2-digit'
+  });
+  const calendarToken = (key) => {
+    const date = new Date(key + 'T00:00:00.000Z');
+    return Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== key ? null : date;
   };
+  const warDayKey = (instant) => {
+    const parts = WARSAW_DAY.formatToParts(instant);
+    const get = (type) => parts.find((part) => part.type === type)?.value;
+    return get('year') + '-' + get('month') + '-' + get('day');
+  };
+  const startOfDay = (value) => calendarToken(warDayKey(new Date(value)));
   const addDays = (d, n) => {
     const x = new Date(d);
-    x.setDate(x.getDate() + n);
+    x.setUTCDate(x.getUTCDate() + n);
     return x;
   };
-  const dateKey = (d) => {
-    const x = new Date(d);
-    return x.getFullYear() + '-' + pad(x.getMonth() + 1) + '-' + pad(x.getDate());
-  };
-  const diffDays = (a, b) => Math.round((startOfDay(b) - startOfDay(a)) / MS_DAY);
-
+  const dateKey = (d) => new Date(d).toISOString().slice(0, 10);
+  const diffDays = (a, b) => Math.round((b - a) / MS_DAY);
   const parseDay = (value, fallback = null) => {
     if (value instanceof Date) return Number.isNaN(value.getTime()) ? fallback : startOfDay(value);
-    if (typeof value === 'string') {
-      const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(value.trim());
-      if (m) {
-        const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 0, 0, 0, 0);
-        return Number.isNaN(d.getTime()) ? fallback : d;
-      }
-      const parsed = new Date(value);
-      return Number.isNaN(parsed.getTime()) ? fallback : startOfDay(parsed);
-    }
-    return fallback;
+    if (typeof value !== 'string') return fallback;
+    const raw = value.trim();
+    const day = /^\d{4}-\d{2}-\d{2}$/.test(raw);
+    if (day) return calendarToken(raw) || fallback;
+    const instant = new Date(raw);
+    return Number.isNaN(instant.getTime()) ? fallback : startOfDay(instant);
   };
   const finiteValue = (value) => {
     if (value == null || (typeof value === 'string' && value.trim() === '')) return null;
@@ -63,13 +66,18 @@
       const result = finiteValue(partial && partial.result);
       if (result == null) return;
       partialTotal += result;
-      const at = parseDay(partial.at) || parseDay(trade.date);
-      events.push({ dateKey: at ? dateKey(at) : null, result });
+      const hasValidTime = !!parseDay(partial.at);
+      const effectiveTime = hasValidTime ? partial.at : trade.date;
+      const at = parseDay(effectiveTime);
+      events.push({ dateKey: at ? dateKey(at) : null,
+        at: String(effectiveTime || ''), result });
     });
     const total = finiteValue(trade && trade.result);
     if (total != null) {
-      const at = parseDay(trade.closedAt) || parseDay(trade.date);
-      events.push({ dateKey: at ? dateKey(at) : null, result: total - partialTotal });
+      const effectiveTime = parseDay(trade.closedAt) ? trade.closedAt : trade.date;
+      const at = parseDay(effectiveTime);
+      events.push({ dateKey: at ? dateKey(at) : null,
+        at: String(effectiveTime || ''), result: total - partialTotal });
     }
     return events;
   };
@@ -269,7 +277,8 @@
 
   function compute(challenge, trades, now = new Date(), accountNames = null) {
     const c = normalize(challenge);
-    const today = startOfDay(now instanceof Date && !Number.isNaN(now.getTime()) ? now : new Date());
+    const currentInstant = now instanceof Date && !Number.isNaN(now.getTime()) ? now : new Date();
+    const today = startOfDay(currentInstant);
     const start = parseDay(c.startDate, today);
     const end = parseDay(c.endDate, null);
     const startBalance = c.startBalance > 0 ? c.startBalance : c.accountSize;
@@ -281,11 +290,14 @@
       .filter((trade) => trade && (!accountKey || String(trade.account || '').trim().toLowerCase() === accountKey))
       .flatMap((trade) => tradeRealizedEvents(trade).flatMap((event) => {
         const value = finiteValue(event && event.result);
-        const day = parseDay(event && (event.dateKey || event.date || event.at));
-        if (value == null || !day || (start && day < start) || (end && day > end)) return [];
-        return [{ ...trade, _day: day, _value: value }];
+        const day = parseDay(event && (event.at || event.date || event.dateKey));
+        // A future-dated close must not count as today's achieved equity.
+        const at = Date.parse(String(event.at || event.date || event.dateKey || ''));
+        if (value == null || !day || day > today || (start && day < start) || (end && day > end)
+          || (Number.isFinite(at) && at > currentInstant.getTime())) return [];
+        return [{ ...trade, _day: day, _at: Number.isFinite(at) ? at : day.getTime(), _value: value }];
       }))
-      .sort((a, b) => a._day - b._day);
+      .sort((a, b) => a._at - b._at || a._day - b._day);
 
     let equity = startBalance;
     let peak = startBalance;
@@ -312,7 +324,27 @@
     const dayStartBalance = startBalance + pnlBeforeToday;
     const basisAmount = c.dailyBasis === 'dayStart' ? Math.max(0, dayStartBalance) : startBalance;
     const dailyLimitAmount = basisAmount * c.dailyLossPct / 100;
-    const dailyLossAmount = Math.max(0, -todayPnl);
+    // Daily loss is the *worst intraday realized excursion*, not the final
+    // net PnL. A later winning trade cannot erase a previously broken limit.
+    let dayKey = null, dayOpening = startBalance, dailyRunning = 0, dailyTrough = 0;
+    let runningBalance = startBalance, dailyBreachedEver = false, todayTrough = 0;
+    list.forEach((trade) => {
+      const key = dateKey(trade._day);
+      if (key !== dayKey) {
+        dayKey = key;
+        dayOpening = runningBalance;
+        dailyRunning = 0;
+        dailyTrough = 0;
+      }
+      dailyRunning += trade._value;
+      dailyTrough = Math.min(dailyTrough, dailyRunning);
+      const dayBasis = c.dailyBasis === 'dayStart' ? Math.max(0, dayOpening) : startBalance;
+      const dayLimit = dayBasis * c.dailyLossPct / 100;
+      if (dayLimit > 0 && -dailyTrough >= dayLimit) dailyBreachedEver = true;
+      if (key === todayKey) todayTrough = dailyTrough;
+      runningBalance += trade._value;
+    });
+    const dailyLossAmount = Math.max(0, -todayTrough);
     const dailyUsedPct = dailyLimitAmount > 0 ? dailyLossAmount / dailyLimitAmount * 100 : 0;
 
     const drawdownUsedPct = maxLossAmount > 0 ? maxDrawdownAmount / maxLossAmount * 100 : 0;
@@ -330,7 +362,7 @@
     const minDays = c.minDays;
     const minDaysMet = tradingDays >= minDays;
 
-    const dailyBreached = dailyLimitAmount > 0 && dailyLossAmount >= dailyLimitAmount;
+    const dailyBreached = dailyBreachedEver;
     const drawdownBreached = maxLossAmount > 0 && maxDrawdownAmount >= maxLossAmount;
     let status = 'active';
     if (drawdownBreached || dailyBreached) status = 'failed';
@@ -353,6 +385,11 @@
       } else if (dailyUsedPct >= 75) {
         warnings.push({ level: 'warn', code: 'daily-75', title: 'Dzienny limit blisko', text: 'Wykorzystano ' + round1(dailyUsedPct) + '% dziennego limitu. Zostało ' + round2(Math.max(0, dailyLimitAmount - dailyLossAmount)) + ' ' + c.currency + '.' });
       }
+    }
+    if (dailyBreachedEver && dailyUsedPct < 100) {
+      warnings.push({ level: 'danger', code: 'daily-breach-history',
+        title: 'Przekroczony dzienny limit straty',
+        text: 'W historii challenge\'u wystąpiło przekroczenie limitu. Późniejsze zyski nie cofają naruszenia.' });
     }
     if (maxLossAmount > 0) {
       if (drawdownUsedPct >= 100) {
