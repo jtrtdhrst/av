@@ -7,6 +7,9 @@ on:
       - ".github/workflows/performance-lab.yml"
       - "tests/seed-performance-fixture.php"
       - "tests/performance-load.mjs"
+      - "app/Encoding.php"
+      - "app/routes/api.php"
+      - "tests/encoding.test.php"
       - "tests/performance-write.mjs"
   push:
     branches: [main]
@@ -14,6 +17,9 @@ on:
       - ".github/workflows/performance-lab.yml"
       - "tests/seed-performance-fixture.php"
       - "tests/performance-load.mjs"
+      - "app/Encoding.php"
+      - "app/routes/api.php"
+      - "tests/encoding.test.php"
       - "tests/performance-write.mjs"
   workflow_dispatch:
 
