@@ -31,6 +31,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       deployed: ${{ steps.gate.outputs.deployed }}
+      release_sha: ${{ steps.gate.outputs.release_sha }}
     steps:
       - name: Check actual release job and E2E step
         id: gate
@@ -47,8 +48,15 @@ jobs:
               and ([.steps[]? | select(.name == "Verify production E2E" and .conclusion == "success")] | length) == 1
             )] | length == 1
           ' >/dev/null; then
+            # The deploy run's head SHA can differ from the upstream CI checkout SHA.
+            # The artifact is created only after its exact checked-out SHA passed
+            # deployment and production E2E; never infer it from workflow_run.head_sha.
+            mkdir -p /tmp/alphavault-release-proof
+            gh run download "${DEPLOY_RUN}" --repo "${GITHUB_REPOSITORY}" --name alphavault-release-provenance --dir /tmp/alphavault-release-proof
+            sha="$(jq -er '.sha | select(type == "string" and test("^[0-9a-f]{40}$"))' /tmp/alphavault-release-proof/release.json)"
             echo "deployed=true" >> "$GITHUB_OUTPUT"
-            echo "Confirmed real deploy and production E2E in run ${DEPLOY_RUN}."
+            echo "release_sha=${sha}" >> "$GITHUB_OUTPUT"
+            echo "Confirmed real deploy and production E2E in run ${DEPLOY_RUN}, checked-out SHA ${sha}."
           else
             echo "deployed=false" >> "$GITHUB_OUTPUT"
             echo "::notice::Workflow completed without a verified production deploy; monitoring not attributed to this run."
@@ -61,20 +69,30 @@ jobs:
     if: >-
       always() &&
       (github.event_name != 'workflow_run' ||
-       needs.verify-deploy.outputs.deployed == 'true')
+       needs.verify-deploy.outputs.deployed == 'true' ||
+       (github.event.workflow_run.conclusion == 'failure' &&
+        github.event.workflow_run.head_branch == 'main' &&
+        github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: ubuntu-latest
     timeout-minutes: 5
 
     steps:
       - name: Verify serving release revision
-        if: github.event_name == 'workflow_run'
+        if: github.event_name == 'workflow_run' && needs.verify-deploy.outputs.deployed == 'true'
         env:
-          RELEASE_SHA: ${{ github.event.workflow_run.head_sha }}
+          RELEASE_SHA: ${{ needs.verify-deploy.outputs.release_sha }}
           DEPLOY_RUN: ${{ github.event.workflow_run.id }}
         run: |
           set -euo pipefail
           curl -fsS --max-time 25 "https://alphavault.pl/release.json?monitor=${DEPLOY_RUN}" | jq -e --arg sha "${RELEASE_SHA}" '.sha == $sha' >/dev/null
           echo "Verified serving release SHA ${RELEASE_SHA} after deployment ${DEPLOY_RUN}."
+      - name: Mark failed deployment health as rollback / recovery check
+        if: github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'failure'
+        env:
+          DEPLOY_RUN: ${{ github.event.workflow_run.id }}
+        run: |
+          echo "::warning::Deploy run ${DEPLOY_RUN} failed. Checking current site health as a recovery probe, not release acceptance."
+
       - name: Check public health
         run: |
           set -euo pipefail
