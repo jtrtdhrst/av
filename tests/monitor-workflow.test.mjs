@@ -26,6 +26,26 @@ assert.match(deploy, /ROLLBACK: "true"/);
 assert.match(deploy, /ROLLBACK_BACKUP_ID=.*\.av-release-backup-created/);
 assert.match(releaseScript, /BACKUP_ID="\$\{ROLLBACK_BACKUP_ID:-\}"/);
 assert.match(releaseScript, /Invalid backup identifier/);
+assert.match(releaseScript, /Automatic rollback requires a nonempty backup ID/);
+assert.match(deploy, /ROLLBACK_REQUIRE_ID=true/);
+assert.match(deploy, /ROLLBACK_REQUIRE_ID: "true"/);
+assert.match(releaseScript, /test ! -e "\$BACKUP_DIR\/\$TS-public\.tar\.gz"/);
+assert.match(releaseScript, /test ! -e "\$BACKUP_DIR\/\$TS-app\.tar\.gz"/);
+
+// Exercise the exact automatic-ID guard extracted from the release script.
+const guardStart = releaseScript.indexOf('  BACKUP_ID="${ROLLBACK_BACKUP_ID:-}"');
+const guardEnd = releaseScript.indexOf('  if [ -z "$BACKUP_ID" ]; then', guardStart);
+assert.ok(guardStart >= 0 && guardEnd > guardStart, 'Backup guard must be present before manual fallback');
+const autoIdGuard = releaseScript.slice(guardStart, guardEnd);
+const runBackupGuard = (requireId, backupId) => spawnSync('bash', ['-c',
+  'set -euo pipefail; fail() { exit 91; }; ' + autoIdGuard], {
+  env: { ...process.env, ROLLBACK_REQUIRE_ID: requireId ? 'true' : 'false', ROLLBACK_BACKUP_ID: backupId },
+  encoding: 'utf8'
+});
+assert.equal(runBackupGuard(true, '').status, 91, 'Empty automatic backup marker must fail closed');
+assert.equal(runBackupGuard(true, '20261208T213000Z').status, 0, 'Valid explicit backup ID is accepted');
+assert.equal(runBackupGuard(false, '').status, 0, 'Manual rollback may select newest paired backup');
+
 assert.match(releaseScript, /test -s '\$LATEST_PUBLIC' && test -s '\$LATEST_APP'/);
 assert.match(releaseScript, /test -d "\$DEPLOY_PATH"/);
 assert.match(releaseScript, /test -d "\$APP_PATH"/);
