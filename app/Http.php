@@ -43,6 +43,7 @@ final class Http
             . "font-src 'self' https://fonts.gstatic.com data:; "
             . "img-src 'self' data: blob: https://cdn.discordapp.com; "
             . "connect-src 'self'; "
+            . "frame-src 'self' https://www.youtube.com; "
             . "frame-ancestors 'none'; "
             . "base-uri 'self'; "
             . "form-action 'self'"
