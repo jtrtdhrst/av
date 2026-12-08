@@ -51,7 +51,9 @@ if [ "$APP_URL" != "https://alphavault.pl" ]; then
   fail "APP_URL must be exactly https://alphavault.pl for this deployment."
 fi
 
-if [ "$DRY_RUN" != "true" ]; then
+# Restoring a known-good backup only needs authenticated SSH and the
+# locked deployment paths, never app credentials or third-party secrets.
+if [ "$DRY_RUN" != "true" ] && [ "$ROLLBACK" != "true" ]; then
   if [ "${DISCORD_REDIRECT_URI:-}" != "https://alphavault.pl/auth/discord/callback" ]; then
     fail "DISCORD_REDIRECT_URI must be https://alphavault.pl/auth/discord/callback."
   fi
@@ -157,15 +159,31 @@ health_check() {
 
 if [ "$ROLLBACK" = "true" ]; then
   log "Rollback requested."
-  LATEST_PUBLIC="$(ssh "${SSH_OPTS[@]}" "$SSH_TARGET" "ls -1t '$BACKUP_DIR'/*-public.tar.gz 2>/dev/null | head -1" || true)"
-  LATEST_APP="$(ssh "${SSH_OPTS[@]}" "$SSH_TARGET" "ls -1t '$BACKUP_DIR'/*-app.tar.gz 2>/dev/null | head -1" || true)"
-  [ -n "$LATEST_PUBLIC" ] || fail "No public backup found in $BACKUP_DIR."
-  log "Restoring public backup: $LATEST_PUBLIC"
-  ssh "${SSH_OPTS[@]}" "$SSH_TARGET" "tar -xzf '$LATEST_PUBLIC' -C '$(dirname "$DEPLOY_PATH")'"
-  if [ -n "$LATEST_APP" ]; then
-    log "Restoring app backup: $LATEST_APP"
-    ssh "${SSH_OPTS[@]}" "$SSH_TARGET" "tar -xzf '$LATEST_APP' -C '$(dirname "$APP_PATH")'"
+  BACKUP_ID="${ROLLBACK_BACKUP_ID:-}"
+  if [ "${ROLLBACK_REQUIRE_ID:-false}" = "true" ] && [ -z "$BACKUP_ID" ]; then
+    fail "Automatic rollback requires a nonempty backup ID from this release."
   fi
+  if [ -z "$BACKUP_ID" ]; then
+    # Manual rollback defaults to the newest public archive, but requires
+    # the matching application archive with exactly the same timestamp.
+    latest="$(ssh "${SSH_OPTS[@]}" "$SSH_TARGET" "ls -1t '$BACKUP_DIR'/*-public.tar.gz 2>/dev/null | head -1" || true)"
+    [ -n "$latest" ] || fail "No public backup found in $BACKUP_DIR."
+    BACKUP_ID="${latest##*/}"
+    BACKUP_ID="${BACKUP_ID%-public.tar.gz}"
+  fi
+  [[ "$BACKUP_ID" =~ ^[0-9]{8}T[0-9]{6}Z$ ]] || fail "Invalid backup identifier."
+  LATEST_PUBLIC="$BACKUP_DIR/$BACKUP_ID-public.tar.gz"
+  LATEST_APP="$BACKUP_DIR/$BACKUP_ID-app.tar.gz"
+  # Verify the same immutable pair before touching either live directory.
+  if ! ssh "${SSH_OPTS[@]}" "$SSH_TARGET" "test -s '$LATEST_PUBLIC' && test -s '$LATEST_APP'"; then
+    fail "The requested pre-release backup pair is missing; refusing stale restore."
+  fi
+  log "Restoring verified backup pair: $BACKUP_ID"
+  # Restore only release-managed paths and remove files introduced by a
+  # failed release. Unmanaged uploads, logs, runtime and vendor stay intact.
+  RESTORE_CMD=(bash -s -- "$BACKUP_DIR" "$DEPLOY_PATH" "$APP_PATH" "$BACKUP_ID")
+  printf -v RESTORE_SHELL '%q ' "${RESTORE_CMD[@]}"
+  ssh "${SSH_OPTS[@]}" "$SSH_TARGET" "$RESTORE_SHELL" < "$(dirname "$0")/restore-alphavault.sh"
   health_check
   log "Rollback finished."
   exit 0
@@ -185,14 +203,17 @@ if [ "$DRY_RUN" != "true" ]; then
 set -euo pipefail
 mkdir -p "$BACKUP_DIR"
 chmod 700 "$BACKUP_DIR"
-if [ -d "$DEPLOY_PATH" ]; then
-  tar -czf "$BACKUP_DIR/$TS-public.tar.gz" -C "$(dirname "$DEPLOY_PATH")" "$(basename "$DEPLOY_PATH")"
-  chmod 600 "$BACKUP_DIR/$TS-public.tar.gz"
-fi
-if [ -d "$APP_PATH" ]; then
-  tar -czf "$BACKUP_DIR/$TS-app.tar.gz" -C "$(dirname "$APP_PATH")" "$(basename "$APP_PATH")"
-  chmod 600 "$BACKUP_DIR/$TS-app.tar.gz"
-fi
+test ! -e "$BACKUP_DIR/$TS-public.tar.gz"
+test ! -e "$BACKUP_DIR/$TS-app.tar.gz"
+# A release is inadmissible unless both existing production trees can
+# be snapshotted. An empty marker must never authorize an old restore.
+test -d "$DEPLOY_PATH"
+test -d "$APP_PATH"
+tar -czf "$BACKUP_DIR/$TS-public.tar.gz" -C "$(dirname "$DEPLOY_PATH")" "$(basename "$DEPLOY_PATH")"
+tar -czf "$BACKUP_DIR/$TS-app.tar.gz" -C "$(dirname "$APP_PATH")" "$(basename "$APP_PATH")"
+chmod 600 "$BACKUP_DIR/$TS-public.tar.gz" "$BACKUP_DIR/$TS-app.tar.gz"
+test -s "$BACKUP_DIR/$TS-public.tar.gz"
+test -s "$BACKUP_DIR/$TS-app.tar.gz"
 ls -1t "$BACKUP_DIR"/*-public.tar.gz 2>/dev/null | tail -n +6 | xargs -r rm -f || true
 ls -1t "$BACKUP_DIR"/*-app.tar.gz 2>/dev/null | tail -n +6 | xargs -r rm -f || true
 REMOTE
