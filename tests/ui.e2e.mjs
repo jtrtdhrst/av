@@ -3515,15 +3515,18 @@ try {
     AV.api.revision = payload.revision;
     AV._lastUploadedStateJSON = JSON.stringify(payload.state);
     AV._lastUploadedUserId = AV.currentUserId;
+    AV._lastHydratedStateJSON = JSON.stringify(AV.state);
     AV._stateConflictBlocked = false;
     AV.api.lastError = null;
     AV.api.saveError = null;
     AV.updateEnvBadge();
     AV.renderAll();
-    return { revision: payload.revision, trades: AV.state.trades.length };
+    const cleanReload = await AV.reloadStateFromServer();
+    return { revision: payload.revision, trades: AV.state.trades.length, cleanReload };
   });
   log('trade persistence scenario starts from server-authoritative revision',
-    closeFixtureReadback.revision > 0 && closeFixtureReadback.trades > 0,
+    closeFixtureReadback.revision > 0 && closeFixtureReadback.trades > 0
+      && closeFixtureReadback.cleanReload === true,
     JSON.stringify(closeFixtureReadback));
 
   // In-memory manipulation tests may have reloaded state; re-discover the
