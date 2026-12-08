@@ -194,7 +194,7 @@ jobs:
               return
             fi
             echo "::warning::Deployment verification failed. Restoring fresh pre-release backup."
-            if ! ROLLBACK=true ROLLBACK_BACKUP_ID="$(cat .av-release-backup-created)" ./scripts/deploy-alphavault.sh; then
+            if ! ROLLBACK=true ROLLBACK_REQUIRE_ID=true ROLLBACK_BACKUP_ID="$(cat .av-release-backup-created)" ./scripts/deploy-alphavault.sh; then
               echo "::error::Automatic rollback failed; recovery required."
             fi
           }
@@ -279,6 +279,7 @@ jobs:
           LH_APP_PATH: ${{ secrets.LH_APP_PATH }}
           APP_URL: ${{ vars.APP_URL || 'https://alphavault.pl' }}
           ROLLBACK: "true"
+          ROLLBACK_REQUIRE_ID: "true"
         run: |
           set -euo pipefail
           if [ ! -f .av-release-backup-created ]; then
