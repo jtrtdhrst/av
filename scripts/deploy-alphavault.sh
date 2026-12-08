@@ -160,6 +160,9 @@ health_check() {
 if [ "$ROLLBACK" = "true" ]; then
   log "Rollback requested."
   BACKUP_ID="${ROLLBACK_BACKUP_ID:-}"
+  if [ "${ROLLBACK_REQUIRE_ID:-false}" = "true" ] && [ -z "$BACKUP_ID" ]; then
+    fail "Automatic rollback requires a nonempty backup ID from this release."
+  fi
   if [ -z "$BACKUP_ID" ]; then
     # Manual rollback defaults to the newest public archive, but requires
     # the matching application archive with exactly the same timestamp.
@@ -196,6 +199,8 @@ if [ "$DRY_RUN" != "true" ]; then
 set -euo pipefail
 mkdir -p "$BACKUP_DIR"
 chmod 700 "$BACKUP_DIR"
+test ! -e "$BACKUP_DIR/$TS-public.tar.gz"
+test ! -e "$BACKUP_DIR/$TS-app.tar.gz"
 # A release is inadmissible unless both existing production trees can
 # be snapshotted. An empty marker must never authorize an old restore.
 test -d "$DEPLOY_PATH"
