@@ -19,34 +19,37 @@
     return Number.isFinite(n) ? n : fallback;
   };
   const clamp = (n, a, b) => Math.min(b, Math.max(a, n));
-  const startOfDay = (d) => {
-    const x = new Date(d);
-    x.setHours(0, 0, 0, 0);
-    return x;
+  // Interpret every prop challenge calendar day in the same timezone as
+  // the PHP engine. The UTC date returned below is a calendar-day token,
+  // not a timestamp of a real position close.
+  const WARSAW_DAY = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Europe/Warsaw', year: 'numeric', month: '2-digit', day: '2-digit'
+  });
+  const calendarToken = (key) => {
+    const date = new Date(key + 'T00:00:00.000Z');
+    return Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== key ? null : date;
   };
+  const warDayKey = (instant) => {
+    const parts = WARSAW_DAY.formatToParts(instant);
+    const get = (type) => parts.find((part) => part.type === type)?.value;
+    return get('year') + '-' + get('month') + '-' + get('day');
+  };
+  const startOfDay = (value) => calendarToken(warDayKey(new Date(value)));
   const addDays = (d, n) => {
     const x = new Date(d);
-    x.setDate(x.getDate() + n);
+    x.setUTCDate(x.getUTCDate() + n);
     return x;
   };
-  const dateKey = (d) => {
-    const x = new Date(d);
-    return x.getFullYear() + '-' + pad(x.getMonth() + 1) + '-' + pad(x.getDate());
-  };
-  const diffDays = (a, b) => Math.round((startOfDay(b) - startOfDay(a)) / MS_DAY);
-
+  const dateKey = (d) => new Date(d).toISOString().slice(0, 10);
+  const diffDays = (a, b) => Math.round((b - a) / MS_DAY);
   const parseDay = (value, fallback = null) => {
     if (value instanceof Date) return Number.isNaN(value.getTime()) ? fallback : startOfDay(value);
-    if (typeof value === 'string') {
-      const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(value.trim());
-      if (m) {
-        const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 0, 0, 0, 0);
-        return Number.isNaN(d.getTime()) ? fallback : d;
-      }
-      const parsed = new Date(value);
-      return Number.isNaN(parsed.getTime()) ? fallback : startOfDay(parsed);
-    }
-    return fallback;
+    if (typeof value !== 'string') return fallback;
+    const raw = value.trim();
+    const day = /^\d{4}-\d{2}-\d{2}$/.test(raw);
+    if (day) return calendarToken(raw) || fallback;
+    const instant = new Date(raw);
+    return Number.isNaN(instant.getTime()) ? fallback : startOfDay(instant);
   };
   const finiteValue = (value) => {
     if (value == null || (typeof value === 'string' && value.trim() === '')) return null;
@@ -284,7 +287,7 @@
       .filter((trade) => trade && (!accountKey || String(trade.account || '').trim().toLowerCase() === accountKey))
       .flatMap((trade) => tradeRealizedEvents(trade).flatMap((event) => {
         const value = finiteValue(event && event.result);
-        const day = parseDay(event && (event.dateKey || event.date || event.at));
+        const day = parseDay(event && (event.at || event.date || event.dateKey));
         // A future-dated close must not count as today's achieved equity.
         const at = Date.parse(String(event.at || event.date || event.dateKey || ''));
         if (value == null || !day || day > today || (start && day < start) || (end && day > end)
