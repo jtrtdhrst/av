@@ -318,12 +318,45 @@ if (str_starts_with($path, '/bingx/')) {
         ]]);
     }
     if ($path === '/bingx/openApi/swap/v2/user/income') {
+        if ($apiKey === 'bingx-income-1000') {
+            $rows = [];
+            for ($i = 0; $i < 1000; $i++) {
+                $rows[] = ['symbol' => 'BTC-USDT', 'time' => $now - $i * 1000, 'incomeType' => 'REALIZED_PNL'];
+            }
+            out(['code' => 0, 'msg' => '', 'data' => $rows]);
+        }
+        if ($apiKey === 'bingx-symbols-26') {
+            $rows = [];
+            for ($i = 0; $i < 26; $i++) {
+                $rows[] = ['symbol' => 'COIN' . $i . '-USDT', 'time' => $now - $i * 1000, 'incomeType' => 'REALIZED_PNL'];
+            }
+            out(['code' => 0, 'msg' => '', 'data' => $rows]);
+        }
         out(['code' => 0, 'msg' => '', 'data' => [[
             'symbol' => 'BTC-USDT', 'incomeType' => 'REALIZED_PNL', 'income' => '50',
             'asset' => 'USDT', 'time' => $now - 3600000, 'tranId' => 'inc-1', 'tradeId' => 'inc-1',
         ]]]);
     }
      if ($path === '/bingx/openApi/swap/v1/trade/positionHistory') {
+        if (in_array($apiKey, ['bingx-page-101', 'bingx-page-overflow'], true)) {
+            $page = (int) ($_GET['pageIndex'] ?? -1);
+            // Reject incorrect 1-based or missing pagination in the adapter.
+            if ($page < 0) {
+                out(['code' => 100400, 'msg' => 'Missing zero-based page index', 'data' => []]);
+            }
+            $count = $apiKey === 'bingx-page-overflow' || $page === 0 ? 100 : ($page === 1 ? 1 : 0);
+            $rows = [];
+            for ($i = 0; $i < $count; $i++) {
+                $rows[] = [
+                    'positionId' => (string) (4000 + $page * 100 + $i),
+                    'symbol' => 'BTC-USDT', 'positionSide' => 'LONG',
+                    'openTime' => $now - 7200000, 'updateTime' => $now - 3600000,
+                    'avgPrice' => '60000', 'avgClosePrice' => '60500',
+                    'netProfit' => '1.25', 'positionAmt' => '0.1', 'closePositionAmt' => '0.1',
+                ];
+            }
+            out(['code' => 0, 'msg' => '', 'data' => ['positionHistory' => $rows]]);
+        }
         out(['code' => 0, 'msg' => '', 'data' => ['positionHistory' => [[
             'positionId' => '333', 'symbol' => 'BTC-USDT', 'positionSide' => 'LONG',
             'openTime' => $now - 7200000, 'updateTime' => $now - 3600000,
