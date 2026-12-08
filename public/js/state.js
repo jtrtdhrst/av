@@ -1197,6 +1197,8 @@
     if (!AV.api.online || !AV.api.authenticated || !AV.currentUserId || AV._stateConflictBlocked) return false;
     const userId = AV.currentUserId;
     const generation = AV._sessionGeneration;
+    const localAtStartJSON = JSON.stringify(AV.state);
+    const revisionAtStart = AV.api.revision;
     const stillCurrent = () => AV.currentUserId === userId
       && AV._sessionGeneration === generation && AV.api.authenticated;
     const res = await AV.apiFetch('/api/state');
@@ -1208,6 +1210,10 @@
       return false;
     }
     if (!payload.state) return false;
+    // Even the same user may edit the draft while this GET is pending.
+    // Never overwrite those edits with a stale network response.
+    if (AV.api.revision !== revisionAtStart
+      || JSON.stringify(AV.state) !== localAtStartJSON) return false;
     AV.state = AV.normalizeServer(payload.state, { isDemo: !!AV.api.me?.isDemo });
     AV.api.revision = payload.revision || 1;
     AV._lastUploadedStateJSON = JSON.stringify(payload.state);
