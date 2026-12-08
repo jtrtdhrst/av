@@ -179,7 +179,11 @@ if [ "$ROLLBACK" = "true" ]; then
     fail "The requested pre-release backup pair is missing; refusing stale restore."
   fi
   log "Restoring verified backup pair: $BACKUP_ID"
-  ssh "${SSH_OPTS[@]}" "$SSH_TARGET" "tar -xzf '$LATEST_PUBLIC' -C '$(dirname "$DEPLOY_PATH")' && tar -xzf '$LATEST_APP' -C '$(dirname "$APP_PATH")'"
+  # Restore only release-managed paths and remove files introduced by a
+  # failed release. Unmanaged uploads, logs, runtime and vendor stay intact.
+  RESTORE_CMD=(bash -s -- "$BACKUP_DIR" "$DEPLOY_PATH" "$APP_PATH" "$BACKUP_ID")
+  printf -v RESTORE_SHELL '%q ' "${RESTORE_CMD[@]}"
+  ssh "${SSH_OPTS[@]}" "$SSH_TARGET" "$RESTORE_SHELL" < "$(dirname "$0")/restore-alphavault.sh"
   health_check
   log "Rollback finished."
   exit 0
