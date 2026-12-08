@@ -36,7 +36,7 @@ done
 
 # The same exclusions apply to normal deploy rsync. User-owned runtime data
 # must outlive a rollback; newly introduced release files must not.
-rsync -a --delete \
+rsync -a --delete --checksum \
   --exclude='/.well-known/' --exclude='/.app/' \
   --exclude='/uploads/' --exclude='/tmp/' --exclude='/app-path.php' \
   "$BACKED_PUBLIC/" "$DEPLOY_PATH/"
@@ -44,9 +44,9 @@ rsync -a --delete \
 for dir in app bin cron db config; do
   mkdir -p "$APP_PATH/$dir"
   if [ "$dir" = "config" ]; then
-    rsync -a --delete --exclude='/discord_event_rules.json' "$BACKED_APP/$dir/" "$APP_PATH/$dir/"
+    rsync -a --delete --checksum --exclude='/discord_event_rules.json' "$BACKED_APP/$dir/" "$APP_PATH/$dir/"
   else
-    rsync -a --delete "$BACKED_APP/$dir/" "$APP_PATH/$dir/"
+    rsync -a --delete --checksum "$BACKED_APP/$dir/" "$APP_PATH/$dir/"
   fi
 done
 
