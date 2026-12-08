@@ -21,6 +21,12 @@ $auth = new \AlphaVault\Auth($config, $db);
 $ip = $auth->clientIp();
 $runId = 970000000; // no real database user rows created
 $minute = 60;
+// The 200-write assertion tests one fixed minute, not a split across :00.
+// Start the disposable CI fixture in a fresh window when near the boundary.
+$secondsIntoMinute = time() % $minute;
+if ($secondsIntoMinute >= 55) {
+    sleep($minute - $secondsIntoMinute);
+}
 $window = time() - (time() % $minute);
 $scope = 'u:';
 $mode = $argv[1] ?? '';
