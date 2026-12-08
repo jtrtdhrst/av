@@ -284,7 +284,7 @@ Pełny E2E: `npm run test:wearables` (35 scenariuszy API + UI dla Oura i Apple, 
 
 | Funkcja | Stan | Opis |
 |---|---|---|
-| Panel „Podłącz BingX" | ✅ | jedyna zakładka w UI: formularz klucza API, instrukcja krok po kroku oraz link rejestracyjny BingX; bez MetaTrader i Import CSV |
+| Panel giełd BingX i OKX | ✅ | dwa formularze API tylko do odczytu; OKX wymaga także Passphrase; instrukcje, linki rejestracyjne, ręczna i automatyczna synchronizacja; bez WEEX, MetaTrader i Import CSV w UI |
 | WEEX/OKX/BingX — połączenie klucza | E2E | `POST /api/connections`; walidacja na żywo, szyfrowanie AES-256-GCM, brak sekretów w UI |
 | Uprawnienia klucza | E2E | OKX `perm` i BingX `apiPermissions` wymagają odczytu; WEEX przyjmuje każdy klucz z działającym odczytem konta |
 | Synchronizacja transakcji | E2E | OKX: zamknięte pozycje + spot fills; BingX: positionHistory; WEEX: fills → rekonstrukcja rund |
