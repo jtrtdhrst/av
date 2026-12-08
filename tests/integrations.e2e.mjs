@@ -194,10 +194,19 @@ try {
   assert.equal(trades.some((t) => t.extId === 'okx:pos:333'), false, 'brak realizedPnl nie może utworzyć break-even');
   log('OKX: sync importuje 2 transakcje', true, 'BTC 99.4 / ETH 49.8');
 
+  // Backfill moves across three 30-day windows before returning to the
+  // last-day overlap. A strict uTime mock must return zero old-window rows.
+  const secondWindow = await sync(okxId);
+  assert.equal(secondWindow.json.result.imported, 0);
+  assert.equal(secondWindow.json.result.fetched, 0);
+  const thirdWindow = await sync(okxId);
+  assert.equal(thirdWindow.json.result.imported, 0);
+  assert.equal(thirdWindow.json.result.fetched, 0);
+  assert.equal(thirdWindow.json.result.done, true);
   const okxDedupe = await sync(okxId);
   assert.equal(okxDedupe.json.result.imported, 0);
   assert.equal(okxDedupe.json.result.skipped, 2);
-  log('OKX: deduplikacja', true, '0 nowych');
+  log('OKX: 90-day backfill windows, daily overlap and deduplication', true, '0 nowych');
 
   const atomicFixture = await connect('okx', {
     apiKey: 'okx-atomic-invalid', secretKey: 'okx-secret', passphrase: 'p',
@@ -274,6 +283,135 @@ try {
   assert.equal(okxTrade.json.error, 'read_only_required');
   log('OKX: klucz z handlem odrzucony', true);
 
+  // API key permissions must be explicitly read_only, not blank/withdraw/trade.
+  for (const key of ['okx-withdraw', 'okx-no-permission']) {
+    const rejected = await connect('okx', { apiKey: key, secretKey: 'okx-secret', passphrase: 'p' });
+    assert.equal(rejected.res.status, 422, rejected.text);
+    assert.equal(rejected.json.error, 'read_only_required', rejected.text);
+  }
+  log('OKX: wyłączone wypłaty i odrzucona pusta lista uprawnień', true);
+
+  // OKX position history returns cumulative position snapshots.
+  // Import the final close, ignore the partial close with the same posId.
+  const finalConn = await connect('okx', {
+    apiKey: 'okx-partial-final', secretKey: 'okx-secret', passphrase: 'p',
+  });
+  assert.equal(finalConn.res.status, 201, finalConn.text);
+  const finalSync = await sync(finalConn.json.connection.id);
+  assert.equal(finalSync.res.status, 200, finalSync.text);
+  assert.equal(finalSync.json.result.imported, 1, finalSync.text);
+  trades = await stateTrades();
+  const finalTrade = trades.find((trade) => trade.extId === 'okx:pos:okx-final');
+  assert.ok(finalTrade && finalTrade.dir === 's' && finalTrade.result === 9.7
+    && finalTrade.fee === 0.3 && finalTrade.durationMin === 120, JSON.stringify(finalTrade));
+  const finalAgain = await sync(finalConn.json.connection.id);
+  assert.equal(finalAgain.json.result.imported, 0, finalAgain.text);
+  log('OKX: final close vs partial, direction net, no fee double-count, dedup', true);
+
+  // The documented spot fee can be in base coin, and fillTime differs from ts.
+  const spotConn = await connect('okx', {
+    apiKey: 'okx-spot-base-fee', secretKey: 'okx-secret', passphrase: 'p',
+  });
+  assert.equal(spotConn.res.status, 201, spotConn.text);
+  const spotSync = await sync(spotConn.json.connection.id);
+  assert.equal(spotSync.res.status, 200, spotSync.text);
+  assert.equal(spotSync.json.result.imported, 1, spotSync.text);
+  trades = await stateTrades();
+  const spotTrade = trades.find((trade) => String(trade.extId).startsWith('okx:BTC-USDT:spot-bill-buy:'));
+  assert.ok(spotTrade && Math.abs(spotTrade.result - 0.8899) < 1e-8
+    && Math.abs(spotTrade.fee - 0.11) < 1e-8
+    && spotTrade.durationMin === 20, JSON.stringify(spotTrade));
+  log('OKX: spot fillTime, opłata w walucie bazowej i ilość netto', true);
+
+  const sellFeeConn = await connect('okx', {
+    apiKey: 'okx-spot-base-fee-sell', secretKey: 'okx-secret', passphrase: 'p',
+  });
+  assert.equal(sellFeeConn.res.status, 201, sellFeeConn.text);
+  const sellFeeSync = await sync(sellFeeConn.json.connection.id);
+  assert.equal(sellFeeSync.res.status, 200, sellFeeSync.text);
+  assert.equal(sellFeeSync.json.result.imported, 1, sellFeeSync.text);
+  trades = await stateTrades();
+  const sellFeeTrade = trades.find((trade) => String(trade.extId).startsWith('okx:BTC-USDT:spot-base-buy:'));
+  assert.ok(sellFeeTrade && Math.abs(sellFeeTrade.result - 0.899) < 1e-8
+    && Math.abs(sellFeeTrade.fee - 0.101) < 1e-8
+    && sellFeeTrade.durationMin === 20, JSON.stringify(sellFeeTrade));
+  log('OKX: spot opłata pobrana w BTC przy SELL zamyka ilość netto', true);
+
+  // Reset only the test DB rate bucket between separate scenario groups;
+  // production rate limits remain unchanged and enforced.
+  const rateReset = spawnSync(php, ['tests/reset-integrations.php', '--rate-only'], {
+    cwd: ROOT,
+    env: { ...process.env, ALPHA_VAULT_CONFIG: CONFIG },
+    encoding: 'utf8'
+  });
+  assert.equal(rateReset.status, 0, rateReset.stderr || rateReset.stdout);
+  // Reject unsupported PnL currencies instead of silently assigning USD.
+  for (const [key, prohibitedId] of [
+    ['okx-inverse', 'okx:pos:inverse-coin'],
+    ['okx-spot-non-stable', 'okx:ETH-BTC:coin-spot-buy'],
+  ]) {
+    const conn = await connect('okx', { apiKey: key, secretKey: 'okx-secret', passphrase: 'p' });
+    assert.equal(conn.res.status, 201, conn.text);
+    const before = await req('/api/state');
+    const invalid = await sync(conn.json.connection.id);
+    assert.equal(invalid.res.status, 422, invalid.text);
+    assert.equal(invalid.json.error, 'unsupported_pnl_currency', invalid.text);
+    const after = await req('/api/state');
+    assert.equal(after.json.revision, before.json.revision);
+    assert.deepEqual(after.json.state, before.json.state);
+    assert.equal(after.json.state.trades.some((trade) => String(trade.extId).includes(prohibitedId)), false);
+  }
+  log('OKX: brak niejawnego przeliczania BTC PnL na USD', true);
+
+  // An endpoint failure must not save a partial positions-only batch.
+  const partialFailureConn = await connect('okx', {
+    apiKey: 'okx-spot-error', secretKey: 'okx-secret', passphrase: 'p',
+  });
+  assert.equal(partialFailureConn.res.status, 201, partialFailureConn.text);
+  const partialBefore = await req('/api/state');
+  assert.equal(importMarkerExists(partialBefore.json.userId, 'okx:pos:spot-error-unique'), false);
+  const partialFailure = await sync(partialFailureConn.json.connection.id);
+  assert.equal(partialFailure.res.status, 502, partialFailure.text);
+  const partialAfter = await req('/api/state');
+  assert.equal(partialAfter.json.revision, partialBefore.json.revision);
+  assert.deepEqual(partialAfter.json.state, partialBefore.json.state);
+  assert.equal(importMarkerExists(partialAfter.json.userId, 'okx:pos:spot-error-unique'), false);
+  assert.equal(partialAfter.json.state.trades.some((trade) => trade.extId === 'okx:pos:spot-error-unique'), false);
+  log('OKX: awaria spot blokuje częściowy zapis i przesunięcie backfill', true);
+
+  // Malformed success payloads and third-party fees must not be interpreted
+  // as an empty successful page: preserve state and the backfill cursor.
+  for (const [key, status, code] of [
+    ['okx-malformed-positions', 502, 'invalid_response'],
+    ['okx-malformed-spot', 502, 'invalid_response'],
+    ['okx-spot-third-fee', 422, 'unsupported_fee_currency'],
+  ]) {
+    const conn = await connect('okx', { apiKey: key, secretKey: 'okx-secret', passphrase: 'p' });
+    assert.equal(conn.res.status, 201, conn.text);
+    const before = await req('/api/state');
+    const invalid = await sync(conn.json.connection.id);
+    assert.equal(invalid.res.status, status, invalid.text);
+    assert.equal(invalid.json.error, code, invalid.text);
+    const after = await req('/api/state');
+    assert.equal(after.json.revision, before.json.revision);
+    assert.deepEqual(after.json.state, before.json.state);
+  }
+  log('OKX: malformed data i prowizja OKB nie tworzą fałszywego sukcesu', true);
+
+  // 50011/HTTP 429 is retried in a bounded way and never imported as empty.
+  const rateConn = await connect('okx', {
+    apiKey: 'okx-rate-limited', secretKey: 'okx-secret', passphrase: 'p',
+  });
+  assert.equal(rateConn.res.status, 201, rateConn.text);
+  const rateBefore = await req('/api/state');
+  const rateSync = await sync(rateConn.json.connection.id);
+  assert.equal(rateSync.res.status, 429, rateSync.text);
+  assert.equal(rateSync.json.error, 'rate_limited', rateSync.text);
+  const rateAfter = await req('/api/state');
+  assert.equal(rateAfter.json.revision, rateBefore.json.revision);
+  assert.deepEqual(rateAfter.json.state, rateBefore.json.state);
+  log('OKX: retry 50011, zachowanie danych i jawny błąd', true);
+
   // ---------- BingX ----------
   const bingx = await connect('bingx', { apiKey: 'bingx-read', secretKey: 'bingx-secret' });
   assert.equal(bingx.res.status, 201, bingx.text);
@@ -316,14 +454,13 @@ try {
   log('WEEX: klucz z handlem zaakceptowany', true, weexTradeKey.json.connection.keyMask);
 
   // ---------- MetaTrader / MetaApi ----------
-  // The new OKX regression fixtures add several connects; clear the shared
-  // per-IP rate-limit bucket so later connects are not falsely throttled.
-  const rateReset = spawnSync(php, ['tests/reset-integrations.php', '--rate-only'], {
+  // Separate OKX regression burst from the legacy MetaTrader fixtures.
+  const metaRateReset = spawnSync(php, ['tests/reset-integrations.php', '--rate-only'], {
     cwd: ROOT,
     env: { ...process.env, ALPHA_VAULT_CONFIG: CONFIG },
     encoding: 'utf8'
   });
-  assert.equal(rateReset.status, 0, rateReset.stderr || rateReset.stdout);
+  assert.equal(metaRateReset.status, 0, metaRateReset.stderr || metaRateReset.stdout);
   const mt = await connect('mt5', { platform: 'mt5', server: 'Mock-Server', login: '81234567', password: 'investor', type: 'Live' });
   assert.equal(mt.res.status, 201, mt.text);
   const mtSync = await sync(mt.json.connection.id);
@@ -387,9 +524,15 @@ try {
   // ---------- podsumowanie ----------
   const list = await req('/api/connections');
   assert.equal(list.res.status, 200);
-  // New OKX regression fixtures (atomic import, page-limit, cursor-missing x2)
-  // add five persistent connections on top of the original five.
-  assert.equal(list.json.connections.length, 10);
+  // All 16 successful OKX scenarios remain isolated by accountRef.
+  // WEEX test keys have the same provider/accountRef and replace each other;
+  // the MetaTrader API account and EA pairing remain two separate records.
+  assert.equal(list.json.connections.length, 20, '16 OKX + BingX + WEEX + 2 MT5');
+  const counts = list.json.connections.reduce((acc, connection) => {
+    acc[connection.provider] = (acc[connection.provider] || 0) + 1;
+    return acc;
+  }, {});
+  assert.deepEqual(counts, { okx: 16, bingx: 1, weex: 1, mt5: 2 });
   assert.ok(!/okx-secret|weex-secret|bingx-secret|investorMode|"password"/.test(list.text), 'wyciek sekretów w API');
   const okxConn = list.json.connections.find((c) => c.provider === 'okx');
   assert.ok(okxConn && okxConn.keyMask.includes('••••'));
