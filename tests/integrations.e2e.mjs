@@ -371,6 +371,25 @@ try {
   assert.equal(partialAfter.json.state.trades.some((trade) => trade.extId === 'okx:pos:spot-error-unique'), false);
   log('OKX: awaria spot blokuje częściowy zapis i przesunięcie backfill', true);
 
+  // Malformed success payloads and third-party fees must not be interpreted
+  // as an empty successful page: preserve state and the backfill cursor.
+  for (const [key, status, code] of [
+    ['okx-malformed-positions', 502, 'invalid_response'],
+    ['okx-malformed-spot', 502, 'invalid_response'],
+    ['okx-spot-third-fee', 422, 'unsupported_fee_currency'],
+  ]) {
+    const conn = await connect('okx', { apiKey: key, secretKey: 'okx-secret', passphrase: 'p' });
+    assert.equal(conn.res.status, 201, conn.text);
+    const before = await req('/api/state');
+    const invalid = await sync(conn.json.connection.id);
+    assert.equal(invalid.res.status, status, invalid.text);
+    assert.equal(invalid.json.error, code, invalid.text);
+    const after = await req('/api/state');
+    assert.equal(after.json.revision, before.json.revision);
+    assert.deepEqual(after.json.state, before.json.state);
+  }
+  log('OKX: malformed data i prowizja OKB nie tworzą fałszywego sukcesu', true);
+
   // 50011/HTTP 429 is retried in a bounded way and never imported as empty.
   const rateConn = await connect('okx', {
     apiKey: 'okx-rate-limited', secretKey: 'okx-secret', passphrase: 'p',
