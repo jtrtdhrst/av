@@ -72,7 +72,12 @@ if (str_starts_with($path, '/okx/')) {
     }
     $apiKey = headerValue('OK-ACCESS-KEY');
     if ($path === '/okx/api/v5/account/config') {
-        $perm = $apiKey === 'okx-trade' ? 'read_only,trade' : 'read_only';
+        $perm = match ($apiKey) {
+            'okx-trade' => 'read_only,trade',
+            'okx-withdraw' => 'read_only,withdraw',
+            'okx-no-permission' => '',
+            default => 'read_only',
+        };
         out(['code' => '0', 'msg' => '', 'data' => [[
             'uid' => match ($apiKey) {
                 'okx-atomic-invalid' => 'okx-uid-atomic',
@@ -86,80 +91,123 @@ if (str_starts_with($path, '/okx/')) {
         ]]]);
     }
     if ($path === '/okx/api/v5/account/positions-history') {
-        if (in_array($apiKey, ['okx-over-500', 'okx-over-page-limit'], true)) {
-            $after = (string) ($_GET['after'] ?? '');
-            $prefix = $apiKey === 'okx-over-page-limit' ? 'overflow-' : 'bulk-';
-            $start = $after !== '' ? (int) substr($after, strlen($prefix)) + 1 : 0;
-            $total = $apiKey === 'okx-over-page-limit' ? 1001 : 501;
-            $data = [];
-            for ($i = $start; $i < min($start + 100, $total); $i++) {
-                $data[] = [
-                    'posId' => $prefix . sprintf('%04d', $i), 'instId' => 'SOL-USDT-SWAP', 'posSide' => 'long',
-                    'openAvgPx' => '100', 'closeAvgPx' => '101', 'closeTotalPos' => '1',
-                    'realizedPnl' => '1', 'fee' => '0', 'fundingFee' => '0', 'liqPenalty' => '0',
-                    'openTime' => (string) ($now - 3600000), 'closeTime' => (string) ($now - 1800000),
-                ];
-            }
-            out(['code' => '0', 'msg' => '', 'data' => $data]);
+        // Match the documented V5 contract: NO begin/end, and after is an
+        // exclusive uTime (not a posId). The page is newest-first.
+        if (isset($_GET['begin']) || isset($_GET['end'])) {
+            out(['code' => '51000', 'msg' => 'positions-history does not accept begin/end', 'data' => []], 400);
         }
-        if ($apiKey === 'okx-missing-position-cursor') {
-            $after = (string) ($_GET['after'] ?? '');
-            $page = $after === '' ? 1 : 2;
-            $data = [];
-            for ($i = 0; $i < 100; $i++) {
-                $row = [
-                    'posId' => ($page === 1 ? 'position-page1-' : 'missing-cursor-page2-') . sprintf('%03d', $i),
-                    'instId' => 'SOL-USDT-SWAP', 'posSide' => 'long',
-                    'openAvgPx' => '100', 'closeAvgPx' => '101', 'closeTotalPos' => '1',
-                    'realizedPnl' => '1', 'fee' => '0', 'fundingFee' => '0', 'liqPenalty' => '0',
-                    'openTime' => (string) ($now - 3600000), 'closeTime' => (string) ($now - 1800000),
-                ];
-                if ($page === 2 && $i === 99) unset($row['posId']);
-                $data[] = $row;
-            }
-            out(['code' => '0', 'msg' => '', 'data' => $data]);
+        $after = (string) ($_GET['after'] ?? '');
+        if ($after === '' || !ctype_digit($after)) {
+            out(['code' => '51000', 'msg' => 'after must be a uTime millisecond timestamp', 'data' => []], 400);
         }
-        if ($apiKey === 'okx-missing-spot-cursor') {
+        if ($apiKey === 'okx-rate-limited') {
+            out(['code' => '50011', 'msg' => 'Rate limit reached', 'data' => []], 429);
+        }
+        if ($apiKey === 'okx-spot-base-fee' || $apiKey === 'okx-missing-spot-cursor') {
             out(['code' => '0', 'msg' => '', 'data' => []]);
         }
+        if ($apiKey === 'okx-partial-final') {
+            $base = intdiv($now, 60000) * 60000;
+            $rows = [
+                ['posId' => 'okx-final', 'instId' => 'BTC-USDT-SWAP', 'instType' => 'SWAP', 'posSide' => 'net',
+                    'direction' => 'short', 'type' => '2', 'openAvgPx' => '110', 'closeAvgPx' => '100',
+                    'closeTotalPos' => '1', 'pnl' => '10', 'realizedPnl' => '9.7',
+                    'fee' => '-0.3', 'fundingFee' => '0', 'liqPenalty' => '0',
+                    'cTime' => (string) ($base - 9000000), 'uTime' => (string) ($base - 1800000)],
+                ['posId' => 'okx-final', 'instId' => 'BTC-USDT-SWAP', 'instType' => 'SWAP', 'posSide' => 'net',
+                    'direction' => 'short', 'type' => '1', 'openAvgPx' => '110', 'closeAvgPx' => '100',
+                    'closeTotalPos' => '0.5', 'pnl' => '5', 'realizedPnl' => '4.9',
+                    'fee' => '-0.1', 'fundingFee' => '0', 'liqPenalty' => '0',
+                    'cTime' => (string) ($base - 9000000), 'uTime' => (string) ($base - 5400000)],
+            ];
+            out(['code' => '0', 'msg' => '', 'data' => array_values(array_filter($rows,
+                static fn (array $row): bool => (int) $row['uTime'] < (int) $after))]);
+        }
+        if (in_array($apiKey, ['okx-over-500', 'okx-over-page-limit', 'okx-missing-position-cursor'], true)) {
+            $total = $apiKey === 'okx-over-page-limit' ? 1001 : ($apiKey === 'okx-over-500' ? 501 : 100);
+            $base = intdiv($now, 60000) * 60000;
+            $prefix = $apiKey === 'okx-over-page-limit' ? 'overflow-' : ($apiKey === 'okx-over-500' ? 'bulk-' : 'position-page1-');
+            $rows = [];
+            for ($i = 0; $i < $total && count($rows) < 100; $i++) {
+                $uTime = $base - 1800000 - $i * 1000;
+                if ($uTime >= (int) $after) {
+                    continue;
+                }
+                $row = [
+                    'posId' => $prefix . sprintf('%04d', $i), 'instId' => 'SOL-USDT-SWAP',
+                    'instType' => 'SWAP', 'posSide' => 'long', 'direction' => 'long', 'type' => '2',
+                    'openAvgPx' => '100', 'closeAvgPx' => '101', 'closeTotalPos' => '1',
+                    'realizedPnl' => '1', 'pnl' => '1', 'fee' => '0', 'fundingFee' => '0', 'liqPenalty' => '0',
+                    'cTime' => (string) ($uTime - 3600000), 'uTime' => (string) $uTime,
+                ];
+                if ($apiKey === 'okx-missing-position-cursor' && $i === 99) {
+                    unset($row['uTime']);
+                }
+                $rows[] = $row;
+            }
+            out(['code' => '0', 'msg' => '', 'data' => $rows]);
+        }
         if ($apiKey === 'okx-atomic-invalid') {
+            $base = intdiv($now, 60000) * 60000;
             out(['code' => '0', 'msg' => '', 'data' => [
-                [
-                    'posId' => 'atomic-good', 'instId' => 'SOL-USDT-SWAP', 'posSide' => 'long',
-                    'openAvgPx' => '150', 'closeAvgPx' => '155', 'closeTotalPos' => '1',
-                    'realizedPnl' => '5', 'fee' => '-0.1', 'fundingFee' => '0', 'liqPenalty' => '0',
-                    'openTime' => (string) ($now - 7200000), 'closeTime' => (string) ($now - 3600000),
-                ],
-                [
-                    'posId' => 'atomic-bad', 'instId' => 'SOL-USDT-SWAP', 'posSide' => 'long',
-                    'openAvgPx' => '0', 'closeAvgPx' => '155', 'closeTotalPos' => '1',
-                    'realizedPnl' => '5', 'fee' => '-0.1', 'fundingFee' => '0', 'liqPenalty' => '0',
-                    'openTime' => (string) ($now - 7200000), 'closeTime' => (string) ($now - 3600000),
-                ],
+                ['posId' => 'atomic-good', 'instId' => 'SOL-USDT-SWAP', 'posSide' => 'long',
+                    'direction' => 'long', 'type' => '2', 'openAvgPx' => '150', 'closeAvgPx' => '155',
+                    'closeTotalPos' => '1', 'realizedPnl' => '4.9', 'fee' => '-0.1',
+                    'fundingFee' => '0', 'liqPenalty' => '0',
+                    'cTime' => (string) ($base - 7200000), 'uTime' => (string) ($base - 3600000)],
+                ['posId' => 'atomic-bad', 'instId' => 'SOL-USDT-SWAP', 'posSide' => 'long',
+                    'direction' => 'long', 'type' => '2', 'openAvgPx' => '0', 'closeAvgPx' => '155',
+                    'closeTotalPos' => '1', 'realizedPnl' => '4.9', 'fee' => '-0.1',
+                    'fundingFee' => '0', 'liqPenalty' => '0',
+                    'cTime' => (string) ($base - 7200000), 'uTime' => (string) ($base - 3600000)],
             ]]);
         }
-        out(['code' => '0', 'msg' => '', 'data' => [
+        $base = intdiv($now, 60000) * 60000;
+        $rows = [
             [
-                'posId' => '111', 'instId' => 'BTC-USDT-SWAP', 'posSide' => 'long',
+                'posId' => '111', 'instId' => 'BTC-USDT-SWAP', 'instType' => 'SWAP',
+                'posSide' => 'long', 'direction' => 'long', 'type' => '2',
                 'openAvgPx' => '60000', 'closeAvgPx' => '61000', 'closeTotalPos' => '0.1',
-                'realizedPnl' => '100', 'fee' => '-0.5', 'fundingFee' => '-0.1', 'liqPenalty' => '0',
-                'openTime' => (string) ($now - 7200000), 'closeTime' => (string) ($now - 3600000),
+                'pnl' => '100', 'realizedPnl' => '99.4', 'fee' => '-0.5',
+                'fundingFee' => '-0.1', 'liqPenalty' => '0',
+                'cTime' => (string) ($base - 7200000), 'uTime' => (string) ($base - 3600000),
             ],
             [
-                'posId' => '222', 'instId' => 'ETH-USDT-SWAP', 'posSide' => 'short',
+                'posId' => '222', 'instId' => 'ETH-USDT-SWAP', 'instType' => 'SWAP',
+                'posSide' => 'short', 'direction' => 'short', 'type' => '2',
                 'openAvgPx' => '3000', 'closeAvgPx' => '2950', 'closeTotalPos' => '1',
-                'realizedPnl' => '50', 'fee' => '-0.2', 'fundingFee' => '0', 'liqPenalty' => '0',
-                'openTime' => (string) ($now - 10800000), 'closeTime' => (string) ($now - 7200000),
+                'pnl' => '50', 'realizedPnl' => '49.8', 'fee' => '-0.2',
+                'fundingFee' => '0', 'liqPenalty' => '0',
+                'cTime' => (string) ($base - 10800000), 'uTime' => (string) ($base - 7200000),
             ],
             [
-                'posId' => '333', 'instId' => 'SOL-USDT-SWAP', 'posSide' => 'long',
+                'posId' => '333', 'instId' => 'SOL-USDT-SWAP', 'instType' => 'SWAP',
+                'posSide' => 'long', 'direction' => 'long', 'type' => '2',
                 'openAvgPx' => '100', 'closeAvgPx' => '101', 'closeTotalPos' => '1',
                 'fee' => '0', 'fundingFee' => '0', 'liqPenalty' => '0',
-                'openTime' => (string) ($now - 5400000), 'closeTime' => (string) ($now - 3600000),
+                'cTime' => (string) ($base - 5400000), 'uTime' => (string) ($base - 3600000),
             ],
-        ]]);
+        ];
+        out(['code' => '0', 'msg' => '', 'data' => array_values(array_filter($rows,
+            static fn (array $row): bool => (int) $row['uTime'] < (int) $after))]);
     }
     if ($path === '/okx/api/v5/trade/fills-history') {
+        if ($apiKey === 'okx-spot-error') {
+            out(['code' => '50001', 'msg' => 'Spot history unavailable', 'data' => []], 503);
+        }
+        if ($apiKey === 'okx-spot-base-fee') {
+            $base = intdiv($now, 60000) * 60000;
+            // Deliberately reverse ts ordering relative to fillTime:
+            // the journal must use execution time instead of generation time.
+            out(['code' => '0', 'msg' => '', 'data' => [
+                ['billId' => 'spot-bill-sell', 'instId' => 'BTC-USDT', 'side' => 'sell',
+                    'fillSz' => '1', 'fillPx' => '101', 'fee' => '-0.1', 'feeCcy' => 'USDT',
+                    'fillTime' => (string) ($base - 1200000), 'ts' => (string) ($base - 1200000)],
+                ['billId' => 'spot-bill-buy', 'instId' => 'BTC-USDT', 'side' => 'buy',
+                    'fillSz' => '1', 'fillPx' => '100', 'fee' => '-0.0001', 'feeCcy' => 'BTC',
+                    'fillTime' => (string) ($base - 2400000), 'ts' => (string) ($base - 1000000)],
+            ]]);
+        }
         if ($apiKey === 'okx-missing-spot-cursor') {
             $data = [];
             for ($i = 0; $i < 100; $i++) {
