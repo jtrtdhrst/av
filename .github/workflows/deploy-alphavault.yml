@@ -223,6 +223,7 @@ jobs:
           fi
 
       - name: Verify production E2E
+        id: verify_production
         if: >-
           github.event_name == 'workflow_run'
           || (github.event_name == 'workflow_dispatch'
@@ -259,6 +260,34 @@ jobs:
           curl -fsS --max-time 25 "https://alphavault.pl/release.json?verify=${GITHUB_RUN_ID}" -o /tmp/alphavault-release.json
           cmp -s public/release.json /tmp/alphavault-release.json
           echo "Production E2E verification passed."
+
+      - name: Restore fresh backup after late E2E failure
+        if: >-
+          failure() &&
+          steps.verify_production.outcome == 'failure' &&
+          (github.event_name == 'workflow_run' ||
+           (github.event_name == 'workflow_dispatch' &&
+            inputs.dry_run != true &&
+            inputs.rollback != true))
+        env:
+          LH_SSH_HOST: ${{ secrets.LH_SSH_HOST }}
+          LH_SSH_PORT: ${{ secrets.LH_SSH_PORT || '40022' }}
+          LH_SSH_USER: ${{ secrets.LH_SSH_USER }}
+          LH_SSH_PRIVATE_KEY_PATH: /home/runner/.ssh/lh_deploy_key
+          LH_SSH_KNOWN_HOSTS_PATH: /home/runner/.ssh/lh_known_hosts
+          LH_DEPLOY_PATH: ${{ secrets.LH_DEPLOY_PATH }}
+          LH_APP_PATH: ${{ secrets.LH_APP_PATH }}
+          APP_URL: ${{ vars.APP_URL || 'https://alphavault.pl' }}
+          ROLLBACK: "true"
+        run: |
+          set -euo pipefail
+          if [ ! -f .av-release-backup-created ]; then
+            echo "::error::Fresh backup marker missing; refusing restoration from older backup."
+            exit 1
+          fi
+          echo "::warning::Late production E2E failure. Restoring fresh pre-release backup."
+          ./scripts/deploy-alphavault.sh
+          echo "Late E2E rollback completed; deployment remains failed."
 
       - name: Publish verified release provenance
         if: >-
