@@ -969,6 +969,24 @@
       });
       if (!sameSession()) return false;
       if (res.status === 409) {
+        // HTTP 409 is also used for immutable trade edits, session changes,
+        // and other business-rule violations. Only revision_conflict is a
+        // signal to rebase the local state. Retrying unrelated 409 responses
+        // is unsafe and misleading (it looks like a two-tab collision).
+        const rejection = await res.json().catch(() => ({}));
+        if (!sameSession()) return false;
+        if (rejection.error !== 'revision_conflict') {
+          if (rejection.error === 'session_changed') {
+            AV.forceSessionReset('Sesja zmieniła konto podczas zapisu.');
+            return false;
+          }
+          const reason = String(rejection.message || rejection.error || 'Serwer odrzucił zmianę');
+          AV.api.lastError = reason;
+          AV.api.saveError = reason;
+          AV.updateEnvBadge();
+          if (AV.toast) AV.toast('Nie zapisano danych: ' + reason, 7000);
+          return false;
+        }
         AV.api.dirty = false;
         const latest = await AV.apiFetch('/api/state');
         if (!sameSession()) return false;
@@ -1000,6 +1018,18 @@
           if (retry.status === 401) {
             AV.forceSessionReset('Sesja wygasła. Zaloguj się ponownie.');
             return false;
+          }
+          if (retry.status === 409) {
+            const rejection = await retry.json().catch(() => ({}));
+            if (!sameSession()) return false;
+            if (rejection.error !== 'revision_conflict') {
+              const reason = String(rejection.message || rejection.error || 'Serwer odrzucił zmianę');
+              AV.api.lastError = reason;
+              AV.api.saveError = reason;
+              AV.updateEnvBadge();
+              if (AV.toast) AV.toast('Nie zapisano danych: ' + reason, 7000);
+              return false;
+            }
           }
           if (retry.ok) {
             const retryPayload = await retry.json();
