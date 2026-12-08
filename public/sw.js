@@ -2,7 +2,7 @@
    Po zmianie plików JS podnieś VERSION, żeby wyczyścić stare cache. */
 'use strict';
 
-const VERSION = 'av-2026-12-07-1';
+const VERSION = 'av-2026-12-08-1';
 const SHELL = [
   '/manifest.webmanifest',
   '/assets/pwa/icon-192.png',

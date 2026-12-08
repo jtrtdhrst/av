@@ -1054,7 +1054,8 @@
   /* ---------- giełdy ---------- */
   AV.exKey = 'bingx';
   AV.connectionDefaults = () => ({
-    bingx: { connected: false }
+    bingx: { connected: false },
+    okx: { connected: false }
   });
   AV.connections = () => {
     const s = AV.state || {};
@@ -1067,41 +1068,48 @@
     return c;
   };
   AV.renderExchangeList = () => {
-    const c = AV.connections().bingx;
-    const el = $('[data-exstate="bingx"]');
-    if (el) {
-      el.textContent = c.pending ? '● konfiguracja' : (c.connected ? '● połączona' : 'niepodłączona');
-      el.className = c.connected ? 'win' : '';
+    const connections = AV.connections();
+    for (const key of ['bingx', 'okx']) {
+      const conn = connections[key] || { connected: false };
+      const el = $('[data-exstate="' + key + '"]');
+      if (!el) continue;
+      el.textContent = conn.pending ? '● konfiguracja' : (conn.connected ? '● połączona' : 'niepodłączona');
+      el.className = conn.connected ? 'win' : '';
     }
     const badge = $('#syncBadge');
     if (badge) {
-      const last = c.lastSync ? new Date(c.lastSync).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' }) : '';
-      badge.hidden = !c.connected;
-      badge.innerHTML = c.connected ? '<span class="dot"></span>BINGX' + (last ? ' · ' + last : '') : '';
+      const active = ['bingx', 'okx'].filter((key) => connections[key]?.connected);
+      const syncDates = active.map((key) => connections[key].lastSync).filter(Boolean);
+      const newest = syncDates.length ? Math.max(...syncDates.map((date) => new Date(date).getTime())) : NaN;
+      const last = Number.isFinite(newest) ? new Date(newest).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' }) : '';
+      badge.hidden = active.length === 0;
+      badge.innerHTML = active.length ? '<span class="dot"></span>' + active.map((key) => key.toUpperCase()).join(' + ') + (last ? ' · ' + last : '') : '';
     }
   };
 
-  AV.renderEx = () => {
-    AV.exKey = 'bingx';
-    $$('.exl button').forEach((b) => b.classList.toggle('on', b.dataset.ex === 'bingx'));
-    const c = AV.connections().bingx;
+  AV.renderEx = (provider = AV.exKey) => {
+    const k = ['bingx', 'okx'].includes(provider) ? provider : 'bingx';
+    AV.exKey = k;
+    $$('.exl button').forEach((b) => b.classList.toggle('on', b.dataset.ex === k));
+    const c = AV.connections()[k] || { connected: false };
     const meta = {
-      bingx: { n: 'BingX', f: ['API Key', 'Secret Key'], steps: ['Zarejestruj się na <b>BingX</b> przez <a href="https://bingx.com/en/activity/task/7425469856?themeType=2&ref=EUB5TF" target="_blank" rel="noopener">ten link</a>, jeśli jeszcze nie masz konta.', 'Zaloguj się na <b>bingx.com</b>, kliknij profil i wybierz <b>Zarządzanie API</b>.', 'Kliknij <b>Utwórz API</b> i nazwij klucz, np. <b>Alpha Vault</b>.', 'Zostaw <b>tylko Odczyt</b>. Nie włączaj handlu ani wypłat.', 'Potwierdź kodem z maila lub 2FA.', 'Skopiuj <b>API Key</b> i <b>Secret Key</b>, wklej obok i kliknij <b>Połącz</b>.'] }
-    }.bingx;
+      bingx: { n: 'BingX', f: ['API Key', 'Secret Key'], steps: ['Zarejestruj się na <b>BingX</b> przez <a href="https://bingx.com/en/activity/task/7425469856?themeType=2&ref=EUB5TF" target="_blank" rel="noopener">ten link</a>, jeśli jeszcze nie masz konta.', 'Zaloguj się na <b>bingx.com</b>, kliknij profil i wybierz <b>Zarządzanie API</b>.', 'Kliknij <b>Utwórz API</b> i nazwij klucz, np. <b>Alpha Vault</b>.', 'Zostaw <b>tylko Odczyt</b>. Nie włączaj handlu ani wypłat.', 'Potwierdź kodem z maila lub 2FA.', 'Skopiuj <b>API Key</b> i <b>Secret Key</b>, wklej obok i kliknij <b>Połącz</b>.'] },
+      okx: { n: 'OKX', f: ['API Key', 'Secret Key', 'Passphrase'], steps: ['Nie masz konta? <a href="https://my.okx.com/join/80690632" target="_blank" rel="noopener noreferrer">Załóż konto OKX</a>.', 'Zaloguj się do OKX i przejdź do zarządzania API.', 'Utwórz klucz API v5 i ustaw własne passphrase.', 'Włącz <b>tylko Odczyt</b>. Handel i wypłaty muszą być wyłączone.', 'Skopiuj API Key i Secret Key, a następnie wprowadź także passphrase.', 'Kliknij <b>Połącz OKX</b>, żeby zaimportować historię do dziennika.'] }
+    }[k];
     const connected = !!c.connected;
     const statusNote = c.error
       ? '<div class="note r" style="margin-top:12px">' + AV.ic('shield') + '<div><b>Ostatnia synchronizacja nie powiodła się.</b><br>' + AV.esc(c.error) + '</div></div>'
       : '';
-    const permsNote = 'BingX odrzuci klucz z prawem handlu lub wypłat. Tak chronimy Twoje środki.';
+    const permsNote = meta.n + ' odrzuci klucz z prawem handlu lub wypłat. Tak chronimy Twoje środki.';
     AV.setHTML('#exBody', '<div class="sech"><h2>' + meta.n + (connected ? ' <span class="win" style="font-size:13px;font-weight:600;margin-left:6px">' + (c.pending ? '● konfiguracja' : '● połączona') + '</span>' : '') + '</h2>' + (connected && c.id ? '<button class="btn g sm" data-disconnect="' + c.id + '">Odłącz</button>' : '') + '</div>' +
       (connected ? '<div class="kv"><span>Ostatnia synchronizacja</span><b>' + (c.lastSync ? new Date(c.lastSync).toLocaleString('pl-PL') : 'oczekuje') + '</b></div><div class="kv"><span>Zaimportowane transakcje</span><b>' + (c.imported || 0) + '</b></div><div class="kv"><span>Automatyczny import</span><b>do 25 minut</b></div><div class="kv"><span>Uprawnienia klucza</span><b class="' + (c.perms === 'read-only' ? 'win' : 'warnc') + '">' + (c.perms === 'any' ? 'sprawdź uprawnienia — zalecany tylko odczyt' : c.perms === 'read-only' ? 'tylko odczyt ✓' : AV.esc(c.perms || '')) + '</b></div><div class="kv"><span>Klucz</span><b class="mono">' + AV.esc(c.masked || '') + '</b></div>' : '') +
       statusNote +
       '<div class="grid g2" style="margin-top:' + (connected ? 20 : 4) + 'px;align-items:start"><div><h3>Jak zdobyć klucz</h3><ol class="howto" style="margin-top:6px">' + meta.steps.map((s) => '<li><span>' + s + '</span></li>').join('') + '</ol></div>' +
       '<div><div class="card flat"><h3>' + (connected ? 'Zmień klucz' : 'Wklej klucz') + '</h3>' + meta.f.map((f, i) => '<span class="label">' + f + '</span><input class="input mono" id="exF' + i + '" placeholder="' + f + '" autocomplete="off" type="' + (/Secret|Pass/.test(f) ? 'password' : 'text') + '">').join('') +
-      '<button class="btn p" style="width:100%;margin-top:18px" data-conn="bingx">' + (connected ? 'Zapisz nowy klucz' : 'Połącz ' + meta.n) + '</button>' +
+      '<button class="btn p" style="width:100%;margin-top:18px" data-conn="' + k + '">' + (connected ? 'Zapisz nowy klucz' : 'Połącz ' + meta.n) + '</button>' +
       '<div id="exMsg" class="hint" style="margin-top:10px"></div></div>' +
       '<div class="note r" style="margin-top:12px">' + AV.ic('shield') + '<div>' + permsNote + '</div></div></div></div>');
-    AV.bindExchangeActions('bingx', meta);
+    AV.bindExchangeActions(k, meta);
   };
 
   AV.bindExchangeActions = (k, meta) => {

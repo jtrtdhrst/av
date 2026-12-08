@@ -2606,8 +2606,8 @@
   AV.bindExchanges = () => {
     $$('.exl button').forEach((b) => b.addEventListener('click', () => AV.renderEx(b.dataset.ex)));
     $('#syncNow')?.addEventListener('click', async () => {
-      const connected = !!AV.connections().bingx.connected;
-      if (!connected) { AV.toast('Połącz najpierw BingX'); return; }
+      const connected = ['bingx', 'okx'].some((key) => AV.connections()[key]?.connected);
+      if (!connected) { AV.toast('Połącz najpierw BingX lub OKX'); return; }
       const btn = $('#syncNow');
       const old = btn ? btn.innerHTML : '';
       if (btn) { btn.disabled = true; btn.textContent = 'Synchronizuję…'; }
@@ -2616,7 +2616,7 @@
         AV.renderExchangeList();
         if (AV.renderEx) AV.renderEx(AV.exKey);
         AV.toast(data.imported > 0
-          ? 'Pobrano ' + data.imported + ' ' + AV.plural(data.imported, 'transakcję', 'transakcje', 'transakcji') + ' z BingX'
+          ? 'Pobrano ' + data.imported + ' ' + AV.plural(data.imported, 'transakcję', 'transakcje', 'transakcji') + ' z podłączonych giełd'
           : 'Synchronizacja gotowa · brak nowych transakcji', 5000);
       } catch (err) {
         AV.toast(err.message || 'Synchronizacja nie powiodła się.', 7000);
