@@ -129,7 +129,7 @@ jobs:
       - name: Stamp immutable release revision
         run: |
           set -euo pipefail
-          printf '{"sha":"%s"}\\n' "$(git rev-parse HEAD)" > public/release.json
+          printf '{"sha":"%s"}\n' "$(git rev-parse HEAD)" > public/release.json
           test "$(jq -r '.sha' public/release.json)" = "$(git rev-parse HEAD)"
 
       - name: Deploy
