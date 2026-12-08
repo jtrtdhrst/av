@@ -1,6 +1,6 @@
 ﻿#!/usr/bin/env node
 /**
- * Alpha Vault — UI E2E integracji: wyłącznie BingX (formularz, link rejestracyjny, dziennik).
+ * Alpha Vault — UI E2E integracji: BingX i OKX (formularze, linki rejestracyjne, dziennik).
  * Uruchamia mock dostawców + serwer PHP, potem klika formularze w przeglądarce.
  *
  * Uruchom: npm run test:ui:integrations
@@ -94,12 +94,12 @@ try {
   reset();
 
   await page.goto('/', { waitUntil: 'load' });
-  // Regression: the landing page must advertise ONLY the BingX automatic import.
+  // Regression: the landing page advertises only the supported BingX and OKX importers.
   const marketingHtml = await page.content();
-  assert.match(marketingHtml, /<b>Auto-import transakcji<\/b>BingX\. Klucz API tylko do odczytu\./);
-  assert.match(marketingHtml, /<li>BingX<\/li><li>Odznaki i raporty tygodnia<\/li>/);
+  assert.match(marketingHtml, /<b>Auto-import transakcji<\/b>BingX i OKX\. Klucz API tylko do odczytu\./);
+  assert.match(marketingHtml, /<li>BingX i OKX<\/li><li>Odznaki i raporty tygodnia<\/li>/);
   assert.doesNotMatch(marketingHtml, /WEEX, OKX, BingX(?: i MetaTrader 4\/5|, MetaTrader)/);
-  log('landing: automatyczny import tylko przez BingX', true);
+  log('landing: automatyczny import BingX i OKX', true);
   await page.waitForFunction(() => window.AV && AV.ready);
   await page.click('#enter');
   await page.waitForSelector('#demoEnter');
@@ -134,18 +134,49 @@ try {
   assert.match(headerAfter.text, /BINGX/i, 'chip pokazuje BingX: ' + headerAfter.text);
   log('nagłówek: chip giełd pokazuje BingX po połączeniu', true, headerAfter.text.trim());
 
-  // panel: wyłącznie BingX z linkiem rejestracyjnym
+  // Panel contains the two supported exchanges, but not WEEX or MetaTrader.
   const tabs = await page.locator('.exl button').evaluateAll((els) => els.map((e) => e.dataset.ex));
-  assert.deepEqual(tabs, ['bingx'], 'zakładki panelu giełd: ' + tabs.join(','));
+  assert.deepEqual(tabs, ['bingx', 'okx'], 'zakładki panelu giełd: ' + tabs.join(','));
   const regLink = await page.locator('#exBody a[href*="bingx.com/en/activity/task/7425469856"]').getAttribute('href');
   assert.equal(regLink, 'https://bingx.com/en/activity/task/7425469856?themeType=2&ref=EUB5TF');
+  await page.click('.exl button[data-ex="okx"]');
+  assert.equal(await page.locator('#exBody .input').count(), 3, 'OKX wymaga API Key, Secret Key i Passphrase');
+  const okxLink = await page.locator('#exBody a[href*="my.okx.com/join/80690632"]').getAttribute('href');
+  assert.equal(okxLink, 'https://my.okx.com/join/80690632');
   assert.equal(await page.locator('#mtServer, [data-import]').count(), 0);
-  log('panel giełd: tylko BingX z linkiem rejestracyjnym', true);
+  log('panel: BingX i OKX z linkami rejestracyjnymi', true);
 
-  // dziennik: 47 + 2 BingX = 49
+  // The backend must reject OKX API keys that can trade or withdraw.
+  await page.fill('#exF0', 'okx-trade');
+  await page.fill('#exF1', 'okx-secret');
+  await page.fill('#exF2', 'okx-passphrase');
+  await page.click('[data-conn="okx"]');
+  await page.waitForFunction(() => /handlu|odczyt/i.test(document.querySelector('#exMsg')?.textContent || ''), null, { timeout: 15000 });
+  assert.equal(await page.locator('[data-exstate="okx"].win').count(), 0);
+  log('OKX: klucz z uprawnieniami handlu odrzucony', true);
+
+  // Read-only OKX key imports transactions and survives a reload.
+  await page.fill('#exF0', 'okx-read');
+  await page.click('[data-conn="okx"]');
+  await waitConnected('okx');
+  const both = await page.locator('#syncBadge').textContent();
+  assert.match(both, /BINGX.*OKX/, 'nagłówek wymienia obie giełdy: ' + both);
+  await page.reload({ waitUntil: 'load' });
+  await page.waitForFunction(() => window.AV?.ready && AV.api.authenticated, null, { timeout: 15000 });
+  await page.click('.navg button[data-v="gieldy"]');
+  await waitConnected('okx');
+  await page.click('.exl button[data-ex="okx"]');
+  assert.match(await page.locator('#exBody').textContent(), /Zaimportowane transakcje/);
+  log('OKX: połączenie, import i odtworzenie po odświeżeniu', true);
+
+  // Manual sync of the two exchanges must not duplicate imported trades.
+  await page.click('#syncNow');
+  await page.waitForFunction(() => !document.querySelector('#syncNow')?.disabled, null, { timeout: 25000 });
+
+  // Dziennik: 47 demo + 2 BingX + 2 OKX = 51
   await page.click('.navg button[data-v="trans"]');
   const rows = await page.locator('#tbody tr').count();
-  assert.equal(rows, 49);
+  assert.equal(rows, 51);
   log('dziennik: transakcje z integracji widoczne', true, rows + ' transakcji');
 
   const html = await page.content();
