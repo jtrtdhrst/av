@@ -151,6 +151,16 @@ if (str_starts_with($path, '/okx/')) {
             }
             out(['code' => '0', 'msg' => '', 'data' => $rows]);
         }
+        if ($apiKey === 'okx-spot-error') {
+            $base = intdiv($now, 60000) * 60000;
+            out(['code' => '0', 'msg' => '', 'data' => [[
+                'posId' => 'spot-error-unique', 'instId' => 'BTC-USDT-SWAP',
+                'instType' => 'SWAP', 'posSide' => 'long', 'direction' => 'long', 'type' => '2',
+                'openAvgPx' => '100', 'closeAvgPx' => '110', 'closeTotalPos' => '1',
+                'realizedPnl' => '9.9', 'fee' => '-0.1', 'fundingFee' => '0', 'liqPenalty' => '0',
+                'cTime' => (string) ($base - 7200000), 'uTime' => (string) ($base - 3600000),
+            ]]]);
+        }
         if ($apiKey === 'okx-atomic-invalid') {
             $base = intdiv($now, 60000) * 60000;
             out(['code' => '0', 'msg' => '', 'data' => [
