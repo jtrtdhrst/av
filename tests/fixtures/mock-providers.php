@@ -87,6 +87,9 @@ if (str_starts_with($path, '/okx/')) {
                 'okx-missing-spot-cursor' => 'okx-uid-missing-spot-cursor',
                 'okx-spot-base-fee' => 'okx-uid-spot-base-fee',
                 'okx-spot-base-fee-sell' => 'okx-uid-spot-base-fee-sell',
+                'okx-malformed-positions' => 'okx-uid-malformed-positions',
+                'okx-malformed-spot' => 'okx-uid-malformed-spot',
+                'okx-spot-third-fee' => 'okx-uid-spot-third-fee',
                 'okx-spot-non-stable' => 'okx-uid-spot-non-stable',
                 'okx-inverse' => 'okx-uid-inverse',
                 'okx-spot-error' => 'okx-uid-spot-error',
@@ -110,7 +113,10 @@ if (str_starts_with($path, '/okx/')) {
         if ($apiKey === 'okx-rate-limited') {
             out(['code' => '50011', 'msg' => 'Rate limit reached', 'data' => []], 429);
         }
-        if (in_array($apiKey, ['okx-spot-base-fee', 'okx-spot-base-fee-sell', 'okx-spot-non-stable', 'okx-missing-spot-cursor'], true)) {
+        if ($apiKey === 'okx-malformed-positions') {
+            out(['code' => '0', 'msg' => '', 'data' => null]);
+        }
+        if (in_array($apiKey, ['okx-spot-base-fee', 'okx-spot-base-fee-sell', 'okx-spot-non-stable', 'okx-spot-third-fee', 'okx-missing-spot-cursor'], true)) {
             out(['code' => '0', 'msg' => '', 'data' => []]);
         }
         if ($apiKey === 'okx-partial-final') {
@@ -222,6 +228,17 @@ if (str_starts_with($path, '/okx/')) {
     if ($path === '/okx/api/v5/trade/fills-history') {
         if ($apiKey === 'okx-spot-error') {
             out(['code' => '50001', 'msg' => 'Spot history unavailable', 'data' => []], 503);
+        }
+        if ($apiKey === 'okx-malformed-spot') {
+            out(['code' => '0', 'msg' => '', 'data' => 'not-an-array']);
+        }
+        if ($apiKey === 'okx-spot-third-fee') {
+            $base = intdiv($now, 3600000) * 3600000;
+            out(['code' => '0', 'msg' => '', 'data' => [[
+                'billId' => 'third-fee', 'instId' => 'BTC-USDT', 'side' => 'buy',
+                'fillSz' => '1', 'fillPx' => '100', 'fee' => '-0.2', 'feeCcy' => 'OKB',
+                'fillTime' => (string) ($base - 1800000), 'ts' => (string) ($base - 1800000),
+            ]]]);
         }
         if ($apiKey === 'okx-spot-non-stable') {
             $base = intdiv($now, 3600000) * 3600000;
