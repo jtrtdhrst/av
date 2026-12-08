@@ -620,6 +620,9 @@
       if (hadState) {
         AV.state = AV.normalizeServer(payload.state, { isDemo: !!me.user?.isDemo });
         AV.api.revision = payload.revision || 1;
+        // The initial GET is a server-acknowledged baseline for safe tab merges.
+        AV._lastUploadedStateJSON = JSON.stringify(payload.state);
+        AV._lastUploadedUserId = userId;
       } else {
         AV.state = AV.normalizeServer(me.user?.isDemo ? AV.buildDemo() : AV.buildEmpty(), { isDemo: !!me.user?.isDemo });
         AV.api.revision = 0;
@@ -803,6 +806,35 @@
     tick();
   });
 
+  // Three-way merge for independent edits from two tabs. Arrays are atomic:
+  // if both tabs modify the same array, refuse rather than lose a trade.
+  AV.mergeConcurrentState = (base, local, server) => {
+    const MISSING = Symbol('missing');
+    const record = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+    const same = (a, b) => a === b || (a !== MISSING && b !== MISSING && JSON.stringify(a) === JSON.stringify(b));
+    const walk = (before, mine, theirs) => {
+      if (same(mine, before)) return { ok: true, value: theirs };
+      if (same(theirs, before)) return { ok: true, value: mine };
+      if (same(mine, theirs)) return { ok: true, value: mine };
+      if (!record(before) || !record(mine) || !record(theirs)) return { ok: false };
+      const merged = Object.create(null);
+      const keys = new Set([...Object.keys(before), ...Object.keys(mine), ...Object.keys(theirs)]);
+      for (const key of keys) {
+        const part = walk(
+          Object.hasOwn(before, key) ? before[key] : MISSING,
+          Object.hasOwn(mine, key) ? mine[key] : MISSING,
+          Object.hasOwn(theirs, key) ? theirs[key] : MISSING
+        );
+        if (!part.ok) return part;
+        if (part.value !== MISSING) merged[key] = part.value;
+      }
+      return { ok: true, value: merged };
+    };
+    return record(base) && record(local) && record(server)
+      ? (walk(base, local, server).value ?? null)
+      : null;
+  };
+
   AV.pushStateImmediate = async () => {
     if (!AV.api.online || !AV.api.authenticated || !AV.api.ready || !AV.state) return false;
     clearTimeout(AV._pushTimer);
@@ -819,42 +851,61 @@
       if (res.status === 409) {
         AV.api.dirty = false;
         const latest = await AV.apiFetch('/api/state');
-        if (latest.ok) {
-          const payload = await latest.json();
-          if (payload.userId && Number(payload.userId) !== Number(AV.currentUserId)) {
-            AV.forceSessionReset('Sesja w tej karcie należy do innego konta. Odśwież stronę.');
-            return false;
-          }
-          // Conflict caused by a stale revision (another tab / background
-          // sync): retry once with the fresh revision, keeping local changes.
-          // This makes a just-executed user action (e.g. closing a trade)
-          // survive a benign race instead of being silently reverted.
-          if (typeof payload.revision === 'number') {
-            AV.api.revision = payload.revision;
-            const retryStateJSON = JSON.stringify(AV.state);
-            const retry = await AV.apiFetch('/api/state', {
-              method: 'PUT',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ state: AV.state, baseRevision: AV.api.revision, ownerId: AV.currentUserId })
-            });
-            if (retry.ok) {
-              const retryPayload = await retry.json();
-              if (typeof retryPayload.revision === 'number') AV.api.revision = retryPayload.revision;
-              AV._lastUploadedStateJSON = retryStateJSON;
-              AV._lastUploadedUserId = AV.currentUserId;
+        if (!latest.ok) throw new Error('state conflict read HTTP ' + latest.status);
+        const payload = await latest.json();
+        if (payload.userId && Number(payload.userId) !== Number(AV.currentUserId)) {
+          AV.forceSessionReset('Sesja w tej karcie należy do innego konta. Odśwież stronę.');
+          return false;
+        }
+        let base = null;
+        if (AV._lastUploadedUserId === AV.currentUserId && AV._lastUploadedStateJSON) {
+          try { base = JSON.parse(AV._lastUploadedStateJSON); } catch {}
+        }
+        const merged = base && payload.state && AV.mergeConcurrentState(base, AV.state, payload.state);
+        if (merged && typeof payload.revision === 'number') {
+          const localAtRetryJSON = JSON.stringify(AV.state);
+          const retryStateJSON = JSON.stringify(merged);
+          const retry = await AV.apiFetch('/api/state', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ state: merged, baseRevision: payload.revision, ownerId: AV.currentUserId })
+          });
+          if (retry.ok) {
+            const retryPayload = await retry.json();
+            // The user can edit while a network request is in flight. Merge
+            // those edits too; never replace the in-memory draft silently.
+            const laterEdits = JSON.stringify(AV.state) !== localAtRetryJSON;
+            const effective = laterEdits
+              ? AV.mergeConcurrentState(JSON.parse(localAtRetryJSON), AV.state, merged)
+              : merged;
+            AV._lastUploadedStateJSON = retryStateJSON;
+            AV._lastUploadedUserId = AV.currentUserId;
+            if (effective) {
+              AV.state = AV.normalizeServer(effective, { isDemo: !!AV.api.me?.isDemo });
+              AV.applyServerUser(AV.api.me);
+              AV.api.revision = retryPayload.revision;
+              AV.api.lastSavedAt = Date.now();
+              AV.api.lastError = null;
+              AV.api.saveError = null;
+              AV.updateEnvBadge();
+              const key = AV.stateKey();
+              if (key) AV.safeSet(key, JSON.stringify(AV.state));
+              if (AV.renderAll) AV.renderAll();
+              if (laterEdits && JSON.stringify(effective) !== retryStateJSON) AV.api.dirty = true;
               succeeded = true;
               return true;
             }
-          }
-          if (payload.state) {
-            AV.state = AV.normalizeServer(payload.state, { isDemo: !!AV.api.me?.isDemo });
-            AV.applyServerUser(AV.api.me);
-            AV.api.revision = payload.revision;
-            AV.saveNow();
-            if (AV.renderAll) AV.renderAll();
-            AV.toast('Dane zostały zmienione w innej karcie. Wczytano najnowszą wersję.', 4000);
+            // The confirmed server version is safe, but a further local edit
+            // conflicted during the retry. Preserve it and keep stale revision
+            // so that no subsequent save can accidentally overwrite the server.
           }
         }
+        const message = 'Konflikt zmian w dwóch kartach. Nie nadpisano nowszych danych. '
+          + 'Zachowaj kopię lokalną przed odświeżeniem.';
+        AV.api.lastError = message;
+        AV.api.saveError = message;
+        AV.updateEnvBadge();
+        if (AV.toast) AV.toast(message, 7000);
         return false;
       }
       if (res.status === 401) {
