@@ -39,6 +39,16 @@ final class Encoding
     }
 
     /**
+     * Skip the recursive repair pass for canonical JSON without any CP1250
+     * mojibake lead characters. Escaped Unicode is always inspected because
+     * decoding a \u sequence may introduce a lead character.
+     */
+    public static function jsonMayNeedRepair(string $json): bool
+    {
+        return str_contains($json, '\u') || preg_match(self::LEAD, $json) === 1;
+    }
+
+    /**
      * Naprawia wszystkie stringi (także klucze) w stanie JSON.
      *
      * @param mixed $value
