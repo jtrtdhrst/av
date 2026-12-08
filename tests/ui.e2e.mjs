@@ -892,7 +892,13 @@ try {
       AV._lastUploadedUserId = owner;
       AV.apiFetch = async (path, opts = {}) => {
         if (path !== '/api/state') throw new Error('unexpected async save path');
-        if (!opts.method) return response(200, { state: remote, revision: 12, userId: owner });
+        if (!opts.method) {
+          const committed = mode === 'redundant' && requestCount >= 2;
+          const state = committed
+            ? { meta: { original: 'yes', mine: 'local' }, trades: [{ id: 'one', result: 3 }] }
+            : remote;
+          return response(200, { state, revision: committed ? 13 : 12, userId: owner });
+        }
         requestCount++;
         if (requestCount === 1) return response(409, { error: 'revision_conflict', revision: 12, userId: owner });
         if (requestCount === 2) {
@@ -914,11 +920,24 @@ try {
         AV._lastUploadedStateJSON = 'account-b-ack';
         AV._lastUploadedUserId = owner + 1;
       } else {
-        AV.state.trades[0].result = 2;
+        // Mode redundant represents an edit which is already included in the
+        // merged write; the hydrated state should remain clean and reloadable.
+        AV.state.trades[0].result = mode === 'redundant' ? 3 : 2;
         AV.api.dirty = true;
       }
       releaseRetry();
       const completed = await task;
+      if (mode === 'redundant') {
+        const cleanHydrated = AV._lastHydratedStateJSON === JSON.stringify(AV.state);
+        const notBlocked = AV._stateConflictBlocked === false;
+        const cleanReload = await AV.reloadStateFromServer();
+        return {
+          saveSucceeded: completed === true,
+          cleanHydrated, notBlocked, cleanReload,
+          committedResultKept: AV.state.trades?.[0]?.result === 3,
+          requestCount
+        };
+      }
       return mode === 'account'
         ? {
           oldResponseIgnored: completed === false,
@@ -937,7 +956,7 @@ try {
         };
     };
     try {
-      return { account: await run('account'), late: await run('late') };
+      return { account: await run('account'), late: await run('late'), redundant: await run('redundant') };
     } finally {
       AV.apiFetch = saved.apiFetch;
       AV.currentUserId = saved.userId;
@@ -959,7 +978,13 @@ try {
     }
   });
   log('Deferred save: account switch cannot leak A state into B, and late trade edits remain safe',
-    deferredSaveGuards.account.oldResponseIgnored
+    deferredSaveGuards.redundant.saveSucceeded
+      && deferredSaveGuards.redundant.cleanHydrated
+      && deferredSaveGuards.redundant.notBlocked
+      && deferredSaveGuards.redundant.cleanReload
+      && deferredSaveGuards.redundant.committedResultKept
+      && deferredSaveGuards.redundant.requestCount === 2
+      && deferredSaveGuards.account.oldResponseIgnored
       && deferredSaveGuards.account.stateIsStillB
       && deferredSaveGuards.account.ackStillB
       && deferredSaveGuards.account.revisionStillB
