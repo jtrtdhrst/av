@@ -1070,6 +1070,51 @@ try {
       && reloadLocalEditFence.ackUnchanged,
     JSON.stringify(reloadLocalEditFence));
 
+  const rejectedTradeSave = await page.evaluate(async () => {
+    const saved = {
+      apiFetch: AV.apiFetch,
+      state: AV.state, revision: AV.api.revision,
+      lastError: AV.api.lastError, saveError: AV.api.saveError,
+      dirty: AV.api.dirty, blocked: AV._stateConflictBlocked
+    };
+    let requests = 0;
+    try {
+      AV._stateConflictBlocked = false;
+      AV.apiFetch = async (path, opts = {}) => {
+        requests++;
+        if (path !== '/api/state' || opts.method !== 'PUT')
+          throw new Error('Rejected trade mutation must not trigger a retry or server-state GET');
+        return {
+          status: 409, ok: false,
+          json: async () => ({ error: 'closed_trade_metrics_unsupported',
+            message: 'Cannot safely recalculate this closed trade.' })
+        };
+      };
+      const accepted = await AV.pushStateImmediate();
+      return {
+        rejected: accepted === false,
+        requests,
+        revisionUnchanged: AV.api.revision === saved.revision,
+        notClassifiedAsTwoTab: !AV._stateConflictBlocked
+          && String(AV.api.saveError || '').includes('Cannot safely recalculate')
+      };
+    } finally {
+      AV.apiFetch = saved.apiFetch;
+      AV.state = saved.state;
+      AV.api.revision = saved.revision;
+      AV.api.lastError = saved.lastError;
+      AV.api.saveError = saved.saveError;
+      AV.api.dirty = saved.dirty;
+      AV._stateConflictBlocked = saved.blocked;
+      AV.updateEnvBadge();
+    }
+  });
+  log('Trade-rule HTTP 409 is never mistaken for a revision conflict or retried',
+    rejectedTradeSave.rejected && rejectedTradeSave.requests === 1
+      && rejectedTradeSave.revisionUnchanged
+      && rejectedTradeSave.notClassifiedAsTwoTab,
+    JSON.stringify(rejectedTradeSave));
+
   // plan: chipy rynku/biasu, poziomy, zatwierdzenie i trwały zapis w MySQL
   await page.click('.navg button[data-v="plan"]');
   const beforeLevels = await page.locator('#lvls .lvl').count();
