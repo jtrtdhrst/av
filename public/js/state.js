@@ -17,6 +17,9 @@
   // conservative three-way conflict resolution; never for access decisions.
   AV._lastUploadedStateJSON = null;
   AV._lastUploadedUserId = null;
+  AV._sessionGeneration = 0;
+  AV._saveRequestToken = null;
+  AV._stateConflictBlocked = false;
   AV.api = {
     online: false,
     authenticated: false,
@@ -522,6 +525,11 @@
   };
 
   AV.forceSessionReset = (message) => {
+    AV._sessionGeneration++;
+    AV._saveRequestToken = null;
+    AV._stateConflictBlocked = false;
+    AV.api.pushing = false;
+    AV.api.dirty = false;
     AV.api.authenticated = false;
     AV.api.serverAuthorized = false;
     AV.api.ready = false;
@@ -542,6 +550,11 @@
 
   AV.bootstrap = async () => {
     // Authentication can switch during the lifetime of a page.
+    AV._sessionGeneration++;
+    AV._saveRequestToken = null;
+    AV._stateConflictBlocked = false;
+    AV.api.pushing = false;
+    AV.api.dirty = false;
     AV._lastUploadedStateJSON = null;
     AV._lastUploadedUserId = null;
     AV.api.accessDenied = false;
@@ -792,6 +805,7 @@
   AV.eventTimeLabel = (event) => event ? (event.startLabel || '') : '';
 
   AV.schedulePush = () => {
+    if (AV._stateConflictBlocked) return;
     clearTimeout(AV._pushTimer);
     AV._pushTimer = setTimeout(() => AV.pushStateImmediate(), 300);
   };
@@ -836,9 +850,17 @@
   };
 
   AV.pushStateImmediate = async () => {
-    if (!AV.api.online || !AV.api.authenticated || !AV.api.ready || !AV.state) return false;
+    if (!AV.api.online || !AV.api.authenticated || !AV.api.ready || !AV.state || AV._stateConflictBlocked) return false;
     clearTimeout(AV._pushTimer);
     if (AV.api.pushing) { AV.api.dirty = true; return false; }
+    const savingUserId = AV.currentUserId;
+    const sessionGeneration = AV._sessionGeneration;
+    const requestToken = {};
+    AV._saveRequestToken = requestToken;
+    const sameSession = () => AV.currentUserId === savingUserId
+      && AV._sessionGeneration === sessionGeneration
+      && AV._saveRequestToken === requestToken
+      && AV.api.authenticated === true;
     AV.api.pushing = true;
     let succeeded = false;
     try {
@@ -846,18 +868,21 @@
       const res = await AV.apiFetch('/api/state', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ state: AV.state, baseRevision: AV.api.revision, ownerId: AV.currentUserId })
+        body: JSON.stringify({ state: AV.state, baseRevision: AV.api.revision, ownerId: savingUserId })
       });
+      if (!sameSession()) return false;
       if (res.status === 409) {
         AV.api.dirty = false;
         const latest = await AV.apiFetch('/api/state');
+        if (!sameSession()) return false;
         if (latest.status === 401) {
           AV.forceSessionReset('Sesja wygasła. Zaloguj się ponownie.');
           return false;
         }
         if (!latest.ok) throw new Error('state conflict read HTTP ' + latest.status);
         const payload = await latest.json();
-        if (payload.userId && Number(payload.userId) !== Number(AV.currentUserId)) {
+        if (!sameSession()) return false;
+        if (payload.userId && Number(payload.userId) !== Number(savingUserId)) {
           AV.forceSessionReset('Sesja w tej karcie należy do innego konta. Odśwież stronę.');
           return false;
         }
@@ -872,14 +897,20 @@
           const retry = await AV.apiFetch('/api/state', {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ state: merged, baseRevision: payload.revision, ownerId: AV.currentUserId })
+            body: JSON.stringify({ state: merged, baseRevision: payload.revision, ownerId: savingUserId })
           });
+          if (!sameSession()) return false;
           if (retry.status === 401) {
             AV.forceSessionReset('Sesja wygasła. Zaloguj się ponownie.');
             return false;
           }
           if (retry.ok) {
             const retryPayload = await retry.json();
+            if (!sameSession()) return false;
+            if (retryPayload.userId && Number(retryPayload.userId) !== Number(savingUserId)) {
+              AV.forceSessionReset('Sesja zmieniła konto podczas zapisu.');
+              return false;
+            }
             // The user can edit while a network request is in flight. Merge
             // those edits too; never replace the in-memory draft silently.
             const laterEdits = JSON.stringify(AV.state) !== localAtRetryJSON;
@@ -888,7 +919,8 @@
               : merged;
             if (effective) {
               AV._lastUploadedStateJSON = retryStateJSON;
-              AV._lastUploadedUserId = AV.currentUserId;
+              AV._lastUploadedUserId = savingUserId;
+              AV._stateConflictBlocked = false;
               AV.state = AV.normalizeServer(effective, { isDemo: !!AV.api.me?.isDemo });
               AV.applyServerUser(AV.api.me);
               AV.api.revision = retryPayload.revision;
@@ -903,11 +935,24 @@
               succeeded = true;
               return true;
             }
-            // The confirmed server version is safe, but a further local edit
-            // conflicted during the retry. Preserve it and keep stale revision
-            // so that no subsequent save can accidentally overwrite the server.
+            // The retry already wrote the merged state. A further local edit
+            // conflicts with it: acknowledge the real write but block future
+            // automatic saves to preserve the unsaved in-memory draft.
+            AV._lastUploadedStateJSON = retryStateJSON;
+            AV._lastUploadedUserId = savingUserId;
+            AV.api.revision = retryPayload.revision;
+            AV.api.lastSavedAt = Date.now();
+            AV._stateConflictBlocked = true;
+            const pendingMessage = 'Poprzednią zmianę zapisano, lecz nowsza edycja koliduje z nią. '
+              + 'Dalsze zapisy wstrzymane. Pobierz ZIP z lokalnymi danymi przed odświeżeniem.';
+            AV.api.lastError = pendingMessage;
+            AV.api.saveError = pendingMessage;
+            AV.updateEnvBadge();
+            if (AV.toast) AV.toast(pendingMessage, 7500);
+            return false;
           }
         }
+        AV._stateConflictBlocked = true;
         const message = 'Konflikt zmian w dwóch kartach. Nie nadpisano nowszych danych. '
           + 'Zachowaj kopię lokalną przed odświeżeniem.';
         AV.api.lastError = message;
@@ -928,7 +973,8 @@
       }
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const payload = await res.json();
-      if (payload.userId && Number(payload.userId) !== Number(AV.currentUserId)) {
+      if (!sameSession()) return false;
+      if (payload.userId && Number(payload.userId) !== Number(savingUserId)) {
         AV.forceSessionReset('Sesja w tej karcie należy do innego konta. Odśwież stronę.');
         return false;
       }
@@ -937,11 +983,13 @@
       AV.api.lastError = null;
       AV.api.saveError = null;
       AV._lastUploadedStateJSON = submittedStateJSON;
-      AV._lastUploadedUserId = AV.currentUserId;
+      AV._lastUploadedUserId = savingUserId;
+      AV._stateConflictBlocked = false;
       AV.updateEnvBadge();
       succeeded = true;
       return true;
     } catch (err) {
+      if (!sameSession()) return false;
       AV.api.lastError = err.message;
       AV.api.saveError = err.message;
       console.warn('Nie udało się zapisać stanu na serwerze:', err.message);
@@ -952,20 +1000,21 @@
       }
       return false;
     } finally {
-      AV.api.pushing = false;
-      // Only reschedule when the last write actually landed. Rescheduling after
-      // a failed/conflicted PUT starts another PUT with the same stale revision,
-      // producing an endless 409 loop that can overwrite a just-closed trade.
-      if (succeeded && AV.api.dirty) {
-        AV.api.dirty = false;
-        clearTimeout(AV._pushTimer);
-        AV._pushTimer = setTimeout(() => AV.pushStateImmediate(), 250);
+      // A newer login or bootstrap owns its own write lifecycle.
+      if (AV._saveRequestToken === requestToken) {
+        AV._saveRequestToken = null;
+        AV.api.pushing = false;
+        if (succeeded && AV.api.dirty) {
+          AV.api.dirty = false;
+          clearTimeout(AV._pushTimer);
+          AV._pushTimer = setTimeout(() => AV.pushStateImmediate(), 250);
+        }
       }
     }
   };
 
   AV.flushState = () => {
-    if (!AV.api.online || !AV.api.authenticated || !AV.api.ready || !AV.currentUserId) return;
+    if (AV._stateConflictBlocked || !AV.api.online || !AV.api.authenticated || !AV.api.ready || !AV.currentUserId) return;
     try {
       // A hidden/pagehide pair previously sent the full state even after a
       // confirmed autosave, wasting PHP workers, DB parsing and rate-limit
