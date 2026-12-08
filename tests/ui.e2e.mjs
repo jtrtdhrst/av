@@ -725,6 +725,7 @@ try {
     const saved = {
       state: AV.state, revision: AV.api.revision, dirty: AV.api.dirty,
       ack: AV._lastUploadedStateJSON, ackUser: AV._lastUploadedUserId,
+      hydrated: AV._lastHydratedStateJSON,
       lastError: AV.api.lastError, saveError: AV.api.saveError,
       blocked: AV._stateConflictBlocked
     };
@@ -824,6 +825,7 @@ try {
       AV._stateConflictBlocked = saved.blocked;
       AV._lastUploadedStateJSON = JSON.stringify(initial.state);
       AV._lastUploadedUserId = AV.currentUserId;
+      AV._lastHydratedStateJSON = saved.hydrated;
       AV.api.lastError = saved.lastError;
       AV.api.saveError = saved.saveError;
       AV.updateEnvBadge();
@@ -861,6 +863,7 @@ try {
       generation: AV._sessionGeneration, token: AV._saveRequestToken,
       state: AV.state, revision: AV.api.revision, me: AV.api.me,
       ack: AV._lastUploadedStateJSON, ackUser: AV._lastUploadedUserId,
+      hydrated: AV._lastHydratedStateJSON,
       blocked: AV._stateConflictBlocked, pushing: AV.api.pushing,
       dirty: AV.api.dirty, lastError: AV.api.lastError, saveError: AV.api.saveError,
       lastSavedAt: AV.api.lastSavedAt
@@ -951,6 +954,7 @@ try {
       AV.state = saved.state;
       AV._lastUploadedStateJSON = saved.ack;
       AV._lastUploadedUserId = saved.ackUser;
+      AV._lastHydratedStateJSON = saved.hydrated;
       AV.updateEnvBadge();
     }
   });
