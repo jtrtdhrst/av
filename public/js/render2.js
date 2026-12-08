@@ -1090,11 +1090,11 @@
   AV.renderEx = (provider = AV.exKey) => {
     const k = ['bingx', 'okx'].includes(provider) ? provider : 'bingx';
     AV.exKey = k;
-    $('.exl button').forEach((b) => b.classList.toggle('on', b.dataset.ex === k));
+    $$('.exl button').forEach((b) => b.classList.toggle('on', b.dataset.ex === k));
     const c = AV.connections()[k] || { connected: false };
     const meta = {
-      bingx: { n: 'BingX', f: ['API Key', 'Secret Key'], steps: ['Zarejestruj się na <b>BingX</b> przez <a href="https://bingx.com/en/activity/task/7425469856?themeType=2&ref=EUB5TF" target="_blank" rel="noopener">ten link</a>, jeśli jeszcze nie masz konta.', 'Zaloguj się na <b>bingx.com</b>, kliknij profil i wybierz <b>Zarządzanie API</b>.', 'Kliknij <b>Utwórz API</b> i nazwij klucz, np. <b>Alpha Vault</b>.', 'Zostaw <b>tylko Odczyt</b>. Nie włączaj handlu ani wypłat.', 'Potwierdź kodem z maila lub 2FA.', 'Skopiuj <b>API Key</b> i <b>Secret Key</b>, wklej obok i kliknij <b>Połącz</b>.'] }
-      ,okx: { n: 'OKX', f: ['API Key', 'Secret Key', 'Passphrase'], steps: ['Nie masz konta? <a href="https://my.okx.com/join/80690632" target="_blank" rel="noopener noreferrer">Załóż konto OKX</a>.', 'Zaloguj się do OKX i przejdź do zarządzania API.', 'Utwórz klucz API v5 i ustaw własne passphrase.', 'Włącz <b>tylko Odczyt</b>. Handel i wypłaty muszą być wyłączone.', 'Skopiuj API Key i Secret Key, a następnie wprowadź także passphrase.', 'Kliknij <b>Połącz OKX</b>, żeby zaimportować historię do dziennika.'] }
+      bingx: { n: 'BingX', f: ['API Key', 'Secret Key'], steps: ['Zarejestruj się na <b>BingX</b> przez <a href="https://bingx.com/en/activity/task/7425469856?themeType=2&ref=EUB5TF" target="_blank" rel="noopener">ten link</a>, jeśli jeszcze nie masz konta.', 'Zaloguj się na <b>bingx.com</b>, kliknij profil i wybierz <b>Zarządzanie API</b>.', 'Kliknij <b>Utwórz API</b> i nazwij klucz, np. <b>Alpha Vault</b>.', 'Zostaw <b>tylko Odczyt</b>. Nie włączaj handlu ani wypłat.', 'Potwierdź kodem z maila lub 2FA.', 'Skopiuj <b>API Key</b> i <b>Secret Key</b>, wklej obok i kliknij <b>Połącz</b>.'] },
+      okx: { n: 'OKX', f: ['API Key', 'Secret Key', 'Passphrase'], steps: ['Nie masz konta? <a href="https://my.okx.com/join/80690632" target="_blank" rel="noopener noreferrer">Załóż konto OKX</a>.', 'Zaloguj się do OKX i przejdź do zarządzania API.', 'Utwórz klucz API v5 i ustaw własne passphrase.', 'Włącz <b>tylko Odczyt</b>. Handel i wypłaty muszą być wyłączone.', 'Skopiuj API Key i Secret Key, a następnie wprowadź także passphrase.', 'Kliknij <b>Połącz OKX</b>, żeby zaimportować historię do dziennika.'] }
     }[k];
     const connected = !!c.connected;
     const statusNote = c.error
