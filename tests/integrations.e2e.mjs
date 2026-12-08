@@ -194,10 +194,19 @@ try {
   assert.equal(trades.some((t) => t.extId === 'okx:pos:333'), false, 'brak realizedPnl nie może utworzyć break-even');
   log('OKX: sync importuje 2 transakcje', true, 'BTC 99.4 / ETH 49.8');
 
+  // Backfill moves across three 30-day windows before returning to the
+  // last-day overlap. A strict uTime mock must return zero old-window rows.
+  const secondWindow = await sync(okxId);
+  assert.equal(secondWindow.json.result.imported, 0);
+  assert.equal(secondWindow.json.result.fetched, 0);
+  const thirdWindow = await sync(okxId);
+  assert.equal(thirdWindow.json.result.imported, 0);
+  assert.equal(thirdWindow.json.result.fetched, 0);
+  assert.equal(thirdWindow.json.result.done, true);
   const okxDedupe = await sync(okxId);
   assert.equal(okxDedupe.json.result.imported, 0);
   assert.equal(okxDedupe.json.result.skipped, 2);
-  log('OKX: deduplikacja', true, '0 nowych');
+  log('OKX: 90-day backfill windows, daily overlap and deduplication', true, '0 nowych');
 
   const atomicFixture = await connect('okx', {
     apiKey: 'okx-atomic-invalid', secretKey: 'okx-secret', passphrase: 'p',
