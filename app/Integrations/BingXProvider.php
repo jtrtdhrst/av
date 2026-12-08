@@ -149,42 +149,42 @@ final class BingXProvider extends AbstractProvider
                 throw new IntegrationException('invalid_response', 'BingX zwrócił niepoprawną stronę historii pozycji.', 502);
             }
             foreach ($rows as $row) {
-            if (!is_array($row)) {
-                continue;
-            }
-            $closeAt = Normalizer::toMs($row['updateTime'] ?? null);
-            $openAt = Normalizer::toMs($row['openTime'] ?? null);
-            $pair = Normalizer::pair((string) ($row['symbol'] ?? $symbol));
-            $qty = Normalizer::num($row['closePositionAmt'] ?? $row['positionAmt'] ?? null) ?? 0.0;
-            if ($closeAt === null || $pair === '' || $qty <= 0) {
-                continue;
-            }
-            $realised = Normalizer::num($row['realisedProfit'] ?? null);
-            $netProfit = Normalizer::num($row['netProfit'] ?? null);
-            $commission = Normalizer::num($row['positionCommission'] ?? null);
-            $funding = Normalizer::num($row['totalFunding'] ?? null);
-            $result = $netProfit ?? (
-                $realised !== null && $commission !== null && $funding !== null
-                    ? $realised + $commission + $funding
-                    : null
-            );
-            $posSide = (string) ($row['positionSide'] ?? 'LONG');
-            $side = strtoupper($posSide) === 'SHORT' ? 'sell' : 'buy';
-
-            $out[] = [
-                'extId' => 'bingx:pos:' . (string) ($row['positionId'] ?? $closeAt),
-                'date' => Normalizer::iso($closeAt),
-                'pair' => $pair,
-                'dir' => Normalizer::direction($side, $posSide),
-                'entry' => Normalizer::price(Normalizer::num($row['avgPrice'] ?? null)),
-                'exit' => Normalizer::price(Normalizer::num($row['avgClosePrice'] ?? null)),
-                'size' => Normalizer::size($qty),
-                'result' => $result === null ? null : round($result, 8),
-                'fee' => $commission !== null && $funding !== null ? round(abs($commission + $funding), 8) : null,
-                'durationMin' => $openAt !== null ? max(0, (int) round(($closeAt - $openAt) / 60000)) : null,
-                'source' => $this->label(),
-                'account' => $this->label(),
-            ];
+                if (!is_array($row)) {
+                    continue;
+                }
+                $closeAt = Normalizer::toMs($row['updateTime'] ?? null);
+                $openAt = Normalizer::toMs($row['openTime'] ?? null);
+                $pair = Normalizer::pair((string) ($row['symbol'] ?? $symbol));
+                $qty = Normalizer::num($row['closePositionAmt'] ?? $row['positionAmt'] ?? null) ?? 0.0;
+                if ($closeAt === null || $pair === '' || $qty <= 0) {
+                    continue;
+                }
+                $realised = Normalizer::num($row['realisedProfit'] ?? null);
+                $netProfit = Normalizer::num($row['netProfit'] ?? null);
+                $commission = Normalizer::num($row['positionCommission'] ?? null);
+                $funding = Normalizer::num($row['totalFunding'] ?? null);
+                $result = $netProfit ?? (
+                    $realised !== null && $commission !== null && $funding !== null
+                        ? $realised + $commission + $funding
+                        : null
+                );
+                $posSide = (string) ($row['positionSide'] ?? 'LONG');
+                $side = strtoupper($posSide) === 'SHORT' ? 'sell' : 'buy';
+    
+                $out[] = [
+                    'extId' => 'bingx:pos:' . (string) ($row['positionId'] ?? $closeAt),
+                    'date' => Normalizer::iso($closeAt),
+                    'pair' => $pair,
+                    'dir' => Normalizer::direction($side, $posSide),
+                    'entry' => Normalizer::price(Normalizer::num($row['avgPrice'] ?? null)),
+                    'exit' => Normalizer::price(Normalizer::num($row['avgClosePrice'] ?? null)),
+                    'size' => Normalizer::size($qty),
+                    'result' => $result === null ? null : round($result, 8),
+                    'fee' => $commission !== null && $funding !== null ? round(abs($commission + $funding), 8) : null,
+                    'durationMin' => $openAt !== null ? max(0, (int) round(($closeAt - $openAt) / 60000)) : null,
+                    'source' => $this->label(),
+                    'account' => $this->label(),
+                ];
             }
             if (count($rows) < self::POSITION_PAGE_SIZE) {
                 return $out;
