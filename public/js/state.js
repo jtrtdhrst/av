@@ -830,6 +830,46 @@
       if (same(mine, before)) return { ok: true, value: theirs };
       if (same(theirs, before)) return { ok: true, value: mine };
       if (same(mine, theirs)) return { ok: true, value: mine };
+      if (Array.isArray(before) && Array.isArray(mine) && Array.isArray(theirs)) {
+        // Merge stable-ID collections by record, not by entire array. A new
+        // trade in one tab must not conflict with a different trade in another.
+        // Unidentified/duplicated records and meaningful reorders fail closed.
+        const index = (list) => {
+          const map = new Map();
+          for (const item of list) {
+            if (!record(item) || typeof item.id !== 'string' || !item.id || map.has(item.id)) return null;
+            map.set(item.id, item);
+          }
+          return map;
+        };
+        const beforeMap = index(before), mineMap = index(mine), theirsMap = index(theirs);
+        if (!beforeMap || !mineMap || !theirsMap) return { ok: false };
+        const baselineOrder = new Map(before.map((item, pos) => [item.id, pos]));
+        const noReorder = (list) => {
+          let last = -1;
+          for (const item of list) {
+            if (!baselineOrder.has(item.id)) continue;
+            const pos = baselineOrder.get(item.id);
+            if (pos < last) return false;
+            last = pos;
+          }
+          return true;
+        };
+        if (!noReorder(mine) || !noReorder(theirs)) return { ok: false };
+        const ids = [...theirs.map(item => item.id),
+          ...mine.filter(item => !theirsMap.has(item.id)).map(item => item.id)];
+        const combined = [];
+        for (const id of ids) {
+          const part = walk(
+            beforeMap.has(id) ? beforeMap.get(id) : MISSING,
+            mineMap.has(id) ? mineMap.get(id) : MISSING,
+            theirsMap.has(id) ? theirsMap.get(id) : MISSING
+          );
+          if (!part.ok) return part;
+          if (part.value !== MISSING) combined.push(part.value);
+        }
+        return { ok: true, value: combined };
+      }
       if (!record(before) || !record(mine) || !record(theirs)) return { ok: false };
       const merged = Object.create(null);
       const keys = new Set([...Object.keys(before), ...Object.keys(mine), ...Object.keys(theirs)]);
