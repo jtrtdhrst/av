@@ -329,11 +329,14 @@ try {
   });
   assert.equal(partialFailureConn.res.status, 201, partialFailureConn.text);
   const partialBefore = await req('/api/state');
+  assert.equal(importMarkerExists(partialBefore.json.userId, 'okx:pos:spot-error-unique'), false);
   const partialFailure = await sync(partialFailureConn.json.connection.id);
   assert.equal(partialFailure.res.status, 502, partialFailure.text);
   const partialAfter = await req('/api/state');
   assert.equal(partialAfter.json.revision, partialBefore.json.revision);
   assert.deepEqual(partialAfter.json.state, partialBefore.json.state);
+  assert.equal(importMarkerExists(partialAfter.json.userId, 'okx:pos:spot-error-unique'), false);
+  assert.equal(partialAfter.json.state.trades.some((trade) => trade.extId === 'okx:pos:spot-error-unique'), false);
   log('OKX: awaria spot blokuje częściowy zapis i przesunięcie backfill', true);
 
   // 50011/HTTP 429 is retried in a bounded way and never imported as empty.
