@@ -40,6 +40,19 @@ expectHistoryLimit($provider, 'bingx-income-1000', $start, $end);
 expectHistoryLimit($provider, 'bingx-symbols-26', $start, $end);
 expectHistoryLimit($provider, 'bingx-page-overflow', $start, $end);
 
+foreach (['bingx-income-null', 'bingx-page-missing'] as $fixture) {
+    try {
+        fetchCase($provider, $fixture, $start, $end);
+    } catch (IntegrationException $error) {
+        if ($error->errorCode !== 'invalid_response' || $error->httpStatus !== 502) {
+            throw new RuntimeException('Unexpected invalid-page status: ' . $fixture . ' ' . $error->errorCode, 0, $error);
+        }
+        echo 'PASS ' . $fixture . ' refuses malformed API data' . PHP_EOL;
+        continue;
+    }
+    throw new RuntimeException('BingX accepted missing history data: ' . $fixture);
+}
+
 $trades = fetchCase($provider, 'bingx-page-101', $start, $end);
 if (count($trades) !== 101
     || ($trades[0]['extId'] ?? null) !== 'bingx:pos:4000'
