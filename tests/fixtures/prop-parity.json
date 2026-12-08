@@ -539,6 +539,91 @@
         "n": 0,
         "status": "active"
       }
+    },
+    {
+      "name": "invalid-partial-time-falls-back-to-trade-date",
+      "challenge": {
+        "id": "ci-invalid-partial-time-falls-back-to-trade-date",
+        "name": "invalid-partial-time-falls-back-to-trade-date",
+        "account": "WEEX",
+        "currency": "USD",
+        "accountSize": 10000,
+        "startBalance": 10000,
+        "targetPct": 10,
+        "dailyLossPct": 5,
+        "maxLossPct": 10,
+        "drawdownType": "static",
+        "dailyBasis": "initial",
+        "minDays": 0,
+        "startDate": "2026-11-01",
+        "endDate": "2026-11-30"
+      },
+      "trades": [
+        {
+          "id": "invalid-at",
+          "date": "2026-11-11T09:00:00+01:00",
+          "result": null,
+          "partials": [
+            {
+              "at": "not-a-date",
+              "result": -500
+            }
+          ],
+          "account": "WEEX"
+        }
+      ],
+      "expect": {
+        "balance": 9500,
+        "profitAmount": -500,
+        "dailyLossAmount": 0,
+        "tradingDays": 1,
+        "n": 1,
+        "status": "failed"
+      }
+    },
+    {
+      "name": "challenge-iso-start-date-normalized-to-warsaw",
+      "challenge": {
+        "id": "ci-challenge-iso-start-date-normalized-to-warsaw",
+        "name": "challenge-iso-start-date-normalized-to-warsaw",
+        "account": "WEEX",
+        "currency": "USD",
+        "accountSize": 10000,
+        "startBalance": 10000,
+        "targetPct": 10,
+        "dailyLossPct": 5,
+        "maxLossPct": 10,
+        "drawdownType": "static",
+        "dailyBasis": "initial",
+        "minDays": 0,
+        "startDate": "2026-11-11T23:30:00Z",
+        "endDate": "2026-11-30"
+      },
+      "trades": [
+        {
+          "id": "outside-start",
+          "date": "2026-11-11T12:00:00Z",
+          "closedAt": "2026-11-11T12:00:00Z",
+          "result": 999,
+          "account": "WEEX"
+        },
+        {
+          "id": "inside-start",
+          "date": "2026-11-12T00:00:00Z",
+          "closedAt": "2026-11-12T00:00:00Z",
+          "result": 50,
+          "account": "WEEX"
+        }
+      ],
+      "expect": {
+        "startDate": "2026-11-12",
+        "balance": 10050,
+        "profitAmount": 50,
+        "todayPnl": 50,
+        "tradingDays": 1,
+        "n": 1,
+        "status": "active"
+      }
     }
   ]
 }
