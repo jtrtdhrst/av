@@ -159,6 +159,10 @@ try {
   await page.fill('#exF0', 'okx-read');
   await page.click('[data-conn="okx"]');
   await waitConnected('okx');
+  // Connection panels and the global badge are updated in separate render
+  // passes. Verify the eventual user-visible badge, not a transient empty DOM.
+  await page.waitForFunction(() => /BINGX.*OKX/i.test(document.querySelector('#syncBadge')?.textContent || ''),
+    null, { timeout: 10000 });
   const both = await page.locator('#syncBadge').textContent();
   assert.match(both, /BINGX.*OKX/, 'nagłówek wymienia obie giełdy: ' + both);
   await page.reload({ waitUntil: 'load' });
