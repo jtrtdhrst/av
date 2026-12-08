@@ -86,7 +86,10 @@ final class OKXProvider extends AbstractProvider
             $query['after'] = $after;
             $res = $this->signedGet('/api/v5/account/positions-history', $credentials, $query);
             $this->assertOk($res, 'OKX odrzucił historię pozycji.');
-            $rows = is_array($res['data'] ?? null) ? $res['data'] : [];
+            if (!isset($res['data']) || !is_array($res['data'])) {
+                throw new IntegrationException('invalid_response', 'OKX: niepoprawne pole data w historii pozycji.', 502);
+            }
+            $rows = $res['data'];
             $reachedStart = false;
             foreach ($rows as $row) {
                 if (!is_array($row)) {
@@ -153,17 +156,20 @@ final class OKXProvider extends AbstractProvider
             }
             $res = $this->signedGet('/api/v5/trade/fills-history', $credentials, $query);
             $this->assertOk($res, 'OKX odrzucił historię transakcji spot.');
-            $rows = is_array($res['data'] ?? null) ? $res['data'] : [];
+            if (!isset($res['data']) || !is_array($res['data'])) {
+                throw new IntegrationException('invalid_response', 'OKX: niepoprawne pole data w historii spot.', 502);
+            }
+            $rows = $res['data'];
             foreach ($rows as $row) {
                 if (!is_array($row)) {
-                    continue;
+                    throw new IntegrationException('invalid_response', 'OKX: niepoprawny rekord transakcji spot.', 502);
                 }
                 $qty = Normalizer::num($row['fillSz'] ?? null);
                 $price = Normalizer::num($row['fillPx'] ?? null);
                 // fillTime is execution time; ts is record generation time.
                 $time = Normalizer::toMs($row['fillTime'] ?? $row['ts'] ?? null);
-                if ($qty === null || $price === null || $time === null) {
-                    continue;
+                if ($qty === null || $qty <= 0 || $price === null || $price <= 0 || $time === null) {
+                    throw new IntegrationException('invalid_response', 'OKX: transakcja spot bez poprawnej ceny, ilości lub czasu.', 502);
                 }
                 $fee = Normalizer::num($row['fee'] ?? null);
                 $feeCcy = strtoupper((string) ($row['feeCcy'] ?? ''));
@@ -195,9 +201,10 @@ final class OKXProvider extends AbstractProvider
                         $qty = $netQty;
                         $fee *= $price;
                     } elseif ($feeCcy !== $quoteCcy) {
-                        // Fees paid in third-party tokens require an FX quote;
-                        // do not invent a zero fee or a fake P&L.
-                        $fee = null;
+                        // Fees paid in third-party tokens need an FX quote.
+                        // Do not silently drop a trade and advance backfill.
+                        throw new IntegrationException('unsupported_fee_currency',
+                            'OKX: prowizja spot w innej walucie wymaga osobnego przeliczenia.', 422);
                     }
                 }
                 $fills[] = [
@@ -290,7 +297,7 @@ final class OKXProvider extends AbstractProvider
         // Do not silently report BTC/ETH amounts as USD-denominated P&L.
         $instrument = strtoupper((string) ($row['instId'] ?? ''));
         $marginCcy = strtoupper((string) ($row['ccy'] ?? ''));
-        if (str_contains($instrument, '-USD-SWAP') && $marginCcy !== '' && $marginCcy !== 'USD') {
+        if (str_contains($instrument, '-USD-SWAP') && $marginCcy !== 'USD') {
             throw new IntegrationException(
                 'unsupported_pnl_currency',
                 'OKX: kontrakt coin-margined wymaga przeliczenia PnL na walutę dziennika. Import został wstrzymany.',
