@@ -805,7 +805,8 @@
   AV.eventTimeLabel = (event) => event ? (event.startLabel || '') : '';
 
   AV.schedulePush = () => {
-    if (AV._stateConflictBlocked) return;
+    // New user edits may trigger one safe rebase attempt. An unresolved
+    // conflict is never resent blindly; pagehide writes stay disabled.
     clearTimeout(AV._pushTimer);
     AV._pushTimer = setTimeout(() => AV.pushStateImmediate(), 300);
   };
@@ -916,7 +917,7 @@
   };
 
   AV.pushStateImmediate = async () => {
-    if (!AV.api.online || !AV.api.authenticated || !AV.api.ready || !AV.state || AV._stateConflictBlocked) return false;
+    if (!AV.api.online || !AV.api.authenticated || !AV.api.ready || !AV.state) return false;
     clearTimeout(AV._pushTimer);
     if (AV.api.pushing) { AV.api.dirty = true; return false; }
     const savingUserId = AV.currentUserId;
@@ -930,6 +931,36 @@
     AV.api.pushing = true;
     let succeeded = false;
     try {
+      if (AV._stateConflictBlocked) {
+        // A previous overlapping edit blocked writes. Never submit the draft
+        // using a potentially current revision: first read the server and
+        // prove a three-way merge is now safe.
+        const latest = await AV.apiFetch('/api/state');
+        if (!sameSession()) return false;
+        if (latest.status === 401) {
+          AV.forceSessionReset('Sesja wygasła. Zaloguj się ponownie.');
+          return false;
+        }
+        if (!latest.ok) throw new Error('conflict recovery HTTP ' + latest.status);
+        const snapshot = await latest.json();
+        if (!sameSession()) return false;
+        if (snapshot.userId && Number(snapshot.userId) !== Number(savingUserId)) {
+          AV.forceSessionReset('Sesja w tej karcie należy do innego konta.');
+          return false;
+        }
+        let base = null;
+        if (AV._lastUploadedUserId === savingUserId && AV._lastUploadedStateJSON) {
+          try { base = JSON.parse(AV._lastUploadedStateJSON); } catch {}
+        }
+        const recovered = base && snapshot.state
+          && AV.mergeConcurrentState(base, AV.state, snapshot.state);
+        if (!recovered || typeof snapshot.revision !== 'number') return false;
+        AV.state = AV.normalizeServer(recovered, { isDemo: !!AV.api.me?.isDemo });
+        AV.api.revision = snapshot.revision;
+        AV._lastUploadedStateJSON = JSON.stringify(snapshot.state);
+        AV._lastUploadedUserId = savingUserId;
+        AV._stateConflictBlocked = false;
+      }
       const submittedStateJSON = JSON.stringify(AV.state);
       const res = await AV.apiFetch('/api/state', {
         method: 'PUT',
