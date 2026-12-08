@@ -102,6 +102,30 @@ try {
       && numericPanelRegression.fractionalPrice === 1.234
       && numericPanelRegression.commaDecimal === 0.25,
     JSON.stringify(numericPanelRegression));
+  const offlineStorageFailure = await page.evaluate(() => {
+    const saved = {
+      state: AV.state, stateKey: AV.stateKey, safeSet: AV.safeSet,
+      toast: AV.toast, online: AV.api.online
+    };
+    let message = '';
+    try {
+      AV.state = { test: 'synthetic-only' };
+      AV.stateKey = () => 'e2e.synthetic.offline-storage';
+      AV.safeSet = () => false; // Browser storage rejected the write.
+      AV.toast = (text) => { message = text; };
+      AV.api.online = false;
+      AV.saveNow();
+      return { warned: message.includes('Pamięć przeglądarki pełna') };
+    } finally {
+      AV.state = saved.state;
+      AV.stateKey = saved.stateKey;
+      AV.safeSet = saved.safeSet;
+      AV.toast = saved.toast;
+      AV.api.online = saved.online;
+    }
+  });
+  log('Offline panel warns when localStorage refuses to persist state',
+    offlineStorageFailure.warned, JSON.stringify(offlineStorageFailure));
   const failedAuthStates = await page.evaluate(async () => {
     const execute = async (mode) => {
       const saved = {
