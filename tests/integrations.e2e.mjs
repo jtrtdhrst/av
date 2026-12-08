@@ -140,6 +140,17 @@ try {
   await waitFor(`http://127.0.0.1:${MOCK_PORT}/okx/api/v5/time`);
   await waitFor(BASE + '/api/health');
 
+  // Run provider boundary cases against the same signed mock HTTP server.
+  // This includes 0-based BingX pagination and fail-closed page limits.
+  const bingxHistoryResult = spawnSync(php, ['tests/bingx-history.test.php', String(MOCK_PORT)], {
+    cwd: ROOT,
+    env: { ...process.env },
+    encoding: 'utf8'
+  });
+  assert.equal(bingxHistoryResult.status, 0,
+    bingxHistoryResult.stderr || bingxHistoryResult.stdout);
+  log('BingX: pełna historia pozycji i granice API', true);
+
   const reset = spawnSync(php, ['tests/reset-integrations.php'], {
     cwd: ROOT,
     env: { ...process.env, ALPHA_VAULT_CONFIG: CONFIG },
@@ -427,6 +438,28 @@ try {
     && bingxUnknownMeasures.fee === null && bingxUnknownMeasures.durationMin === null, JSON.stringify(bingxUnknownMeasures));
   assert.equal(trades.some((t) => t.extId === 'bingx:pos:555'), false, 'brak znanego PnL nie może utworzyć break-even');
   log('BingX: sync importuje zamkniętą pozycję', true);
+
+  // The provider must not advance backfill or write any partial batch
+  // when the income endpoint silently caps its response at 1000 rows.
+  const bingxOverflow = await connect('bingx', {
+    apiKey: 'bingx-income-1000', secretKey: 'bingx-secret'
+  });
+  assert.equal(bingxOverflow.res.status, 201, bingxOverflow.text);
+  const bingxBefore = await req('/api/state');
+  assert.equal(bingxBefore.res.status, 200);
+  const bingxFailedSync = await sync(bingxOverflow.json.connection.id);
+  assert.equal(bingxFailedSync.res.status, 502, bingxFailedSync.text);
+  assert.equal(bingxFailedSync.json.error, 'history_page_limit', bingxFailedSync.text);
+  const bingxAfter = await req('/api/state');
+  assert.equal(bingxAfter.json.revision, bingxBefore.json.revision);
+  assert.deepEqual(bingxAfter.json.state, bingxBefore.json.state);
+  const overflowConnection = await req('/api/connections');
+  const overflowRecord = overflowConnection.json.connections.find(
+    (row) => row.id === bingxOverflow.json.connection.id
+  );
+  assert.equal(overflowRecord.importedCount, 0);
+  assert.equal(overflowRecord.lastSyncStatus, 'error');
+  log('BingX: błąd niekompletnej strony zachowuje stan, rewizję i brak importu', true);
 
   const bingxTradeKey = await connect('bingx', { apiKey: 'bingx-trade', secretKey: 'bingx-secret' });
   assert.equal(bingxTradeKey.res.status, 422, bingxTradeKey.text);
