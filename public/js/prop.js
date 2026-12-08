@@ -282,10 +282,12 @@
       .flatMap((trade) => tradeRealizedEvents(trade).flatMap((event) => {
         const value = finiteValue(event && event.result);
         const day = parseDay(event && (event.dateKey || event.date || event.at));
-        if (value == null || !day || (start && day < start) || (end && day > end)) return [];
-        return [{ ...trade, _day: day, _value: value }];
+        // A future-dated close must not count as today's achieved equity.
+        if (value == null || !day || day > today || (start && day < start) || (end && day > end)) return [];
+        const at = Date.parse(String(event.at || event.date || event.dateKey || ''));
+        return [{ ...trade, _day: day, _at: Number.isFinite(at) ? at : day.getTime(), _value: value }];
       }))
-      .sort((a, b) => a._day - b._day);
+      .sort((a, b) => a._at - b._at || a._day - b._day);
 
     let equity = startBalance;
     let peak = startBalance;
@@ -312,7 +314,27 @@
     const dayStartBalance = startBalance + pnlBeforeToday;
     const basisAmount = c.dailyBasis === 'dayStart' ? Math.max(0, dayStartBalance) : startBalance;
     const dailyLimitAmount = basisAmount * c.dailyLossPct / 100;
-    const dailyLossAmount = Math.max(0, -todayPnl);
+    // Daily loss is the *worst intraday realized excursion*, not the final
+    // net PnL. A later winning trade cannot erase a previously broken limit.
+    let dayKey = null, dayOpening = startBalance, dailyRunning = 0, dailyTrough = 0;
+    let runningBalance = startBalance, dailyBreachedEver = false, todayTrough = 0;
+    list.forEach((trade) => {
+      const key = dateKey(trade._day);
+      if (key !== dayKey) {
+        dayKey = key;
+        dayOpening = runningBalance;
+        dailyRunning = 0;
+        dailyTrough = 0;
+      }
+      dailyRunning += trade._value;
+      dailyTrough = Math.min(dailyTrough, dailyRunning);
+      const dayBasis = c.dailyBasis === 'dayStart' ? Math.max(0, dayOpening) : startBalance;
+      const dayLimit = dayBasis * c.dailyLossPct / 100;
+      if (dayLimit > 0 && -dailyTrough >= dayLimit) dailyBreachedEver = true;
+      if (key === todayKey) todayTrough = dailyTrough;
+      runningBalance += trade._value;
+    });
+    const dailyLossAmount = Math.max(0, -todayTrough);
     const dailyUsedPct = dailyLimitAmount > 0 ? dailyLossAmount / dailyLimitAmount * 100 : 0;
 
     const drawdownUsedPct = maxLossAmount > 0 ? maxDrawdownAmount / maxLossAmount * 100 : 0;
@@ -330,7 +352,7 @@
     const minDays = c.minDays;
     const minDaysMet = tradingDays >= minDays;
 
-    const dailyBreached = dailyLimitAmount > 0 && dailyLossAmount >= dailyLimitAmount;
+    const dailyBreached = dailyBreachedEver;
     const drawdownBreached = maxLossAmount > 0 && maxDrawdownAmount >= maxLossAmount;
     let status = 'active';
     if (drawdownBreached || dailyBreached) status = 'failed';
@@ -353,6 +375,11 @@
       } else if (dailyUsedPct >= 75) {
         warnings.push({ level: 'warn', code: 'daily-75', title: 'Dzienny limit blisko', text: 'Wykorzystano ' + round1(dailyUsedPct) + '% dziennego limitu. Zostało ' + round2(Math.max(0, dailyLimitAmount - dailyLossAmount)) + ' ' + c.currency + '.' });
       }
+    }
+    if (dailyBreachedEver && dailyUsedPct < 100) {
+      warnings.push({ level: 'danger', code: 'daily-breach-history',
+        title: 'Przekroczony dzienny limit straty',
+        text: 'W historii challenge\'u wystąpiło przekroczenie limitu. Późniejsze zyski nie cofają naruszenia.' });
     }
     if (maxLossAmount > 0) {
       if (drawdownUsedPct >= 100) {
