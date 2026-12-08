@@ -458,8 +458,9 @@ try {
     (row) => row.id === bingxOverflow.json.connection.id
   );
   assert.equal(overflowRecord.importedCount, 0);
-  assert.equal(overflowRecord.lastSyncStatus, 'error');
-  log('BingX: błąd niekompletnej strony zachowuje stan, rewizję i brak importu', true);
+  assert.equal(overflowRecord.lastSyncAt, null, 'Incomplete history must not advance backfill');
+  assert.equal(overflowRecord.lastSyncStatus, null, 'Failed fetch must not mark synchronization successful');
+  log('BingX: błąd niekompletnej strony zachowuje stan, rewizję, kursor i brak importu', true);
 
   const bingxTradeKey = await connect('bingx', { apiKey: 'bingx-trade', secretKey: 'bingx-secret' });
   assert.equal(bingxTradeKey.res.status, 422, bingxTradeKey.text);
