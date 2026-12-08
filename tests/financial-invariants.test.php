@@ -9,6 +9,7 @@ require_once __DIR__ . '/../vendor/autoload.php';
 
 use AlphaVault\Mcp\Analytics\TaxService;
 use AlphaVault\Mcp\Support\Numbers;
+use AlphaVault\Mcp\Support\Metrics;
 
 function approx(mixed $actual, float $expected, string $message): void
 {
@@ -72,5 +73,30 @@ approx($summary['pit38']['revenue'], 425.0, 'PIT-38 independent revenue oracle')
 approx($summary['pit38']['costs'], 200.0, 'PIT-38 independent cost oracle');
 approx($summary['pit38']['taxableIncome'], 225.0, 'PIT-38 taxable income');
 approx($summary['pit38']['taxDue19Pct'], 42.75, 'PIT-38 tax 19%');
+
+// A cumulative +100 close with an undated -500 leg must be attributed to
+// two separate realized days, not forgotten or double-counted.
+$legacyPartial = [
+    'id' => 'legacy-partial', 'account' => 'A',
+    'date' => '2026-11-11T09:00:00+01:00',
+    'closedAt' => '2026-11-12T10:00:00+01:00',
+    'result' => 100,
+    'partials' => [['at' => 'invalid-date', 'result' => -500]],
+];
+$entryWindow = Metrics::window(['trades' => [$legacyPartial]], '2026-11-11', '2026-11-11');
+$closeWindow = Metrics::window(['trades' => [$legacyPartial]], '2026-11-12', '2026-11-12');
+$allWindow = Metrics::window(['trades' => [$legacyPartial]], '2026-11-11', '2026-11-12');
+if (count($entryWindow['trades']) !== 1 || count($closeWindow['trades']) !== 1
+    || count($allWindow['trades']) !== 1) {
+    throw new RuntimeException('Each date window must retain its realized partial events.');
+}
+approx($entryWindow['trades'][0]['result'], -500, 'Entry-day undated partial loss');
+approx($closeWindow['trades'][0]['result'], 600, 'Closing-day remaining result');
+approx($allWindow['trades'][0]['result'], 100, 'Two-day cumulative realized result');
+$events = Metrics::range([$legacyPartial], '2026-11-11', '2026-11-12');
+if (count($events) !== 2) {
+    throw new RuntimeException('Separate partial-close event projection lost a leg.');
+}
+approx(array_sum(array_column($events, 'result')), 100, 'Cross-window event sum');
 
 echo "FINANCIAL INVARIANTS PASS (localized parser, FX unknown, two-endpoint PIT-38)\n";
