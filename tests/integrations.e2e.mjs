@@ -323,6 +323,20 @@ try {
     && spotTrade.durationMin === 20, JSON.stringify(spotTrade));
   log('OKX: spot fillTime, opłata w walucie bazowej i ilość netto', true);
 
+  const sellFeeConn = await connect('okx', {
+    apiKey: 'okx-spot-base-fee-sell', secretKey: 'okx-secret', passphrase: 'p',
+  });
+  assert.equal(sellFeeConn.res.status, 201, sellFeeConn.text);
+  const sellFeeSync = await sync(sellFeeConn.json.connection.id);
+  assert.equal(sellFeeSync.res.status, 200, sellFeeSync.text);
+  assert.equal(sellFeeSync.json.result.imported, 1, sellFeeSync.text);
+  trades = await stateTrades();
+  const sellFeeTrade = trades.find((trade) => String(trade.extId).startsWith('okx:BTC-USDT:spot-base-buy:'));
+  assert.ok(sellFeeTrade && Math.abs(sellFeeTrade.result - 0.899) < 1e-8
+    && Math.abs(sellFeeTrade.fee - 0.101) < 1e-8
+    && sellFeeTrade.durationMin === 20, JSON.stringify(sellFeeTrade));
+  log('OKX: spot opłata pobrana w BTC przy SELL zamyka ilość netto', true);
+
   // Reject unsupported PnL currencies instead of silently assigning USD.
   for (const [key, prohibitedId] of [
     ['okx-inverse', 'okx:pos:inverse-coin'],
