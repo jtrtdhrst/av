@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env node
+#!/usr/bin/env node
 /**
  * Alpha Vault — UI E2E integracji: BingX i OKX (formularze, linki rejestracyjne, dziennik).
  * Uruchamia mock dostawców + serwer PHP, potem klika formularze w przeglądarce.
