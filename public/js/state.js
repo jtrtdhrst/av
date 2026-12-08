@@ -826,22 +826,25 @@
     const MISSING = Symbol('missing');
     const record = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
     const same = (a, b) => a === b || (a !== MISSING && b !== MISSING && JSON.stringify(a) === JSON.stringify(b));
-    const walk = (before, mine, theirs) => {
-      // Validate stable-ID arrays even when an equality shortcut would select
-      // one side unchanged. Never silently accept duplicate trade IDs.
-      const lists = [before, mine, theirs].filter(Array.isArray);
-      const keyed = lists.some(list =>
-        list.some(item => record(item) && typeof item.id === 'string'));
-      if (keyed) {
-        for (const list of lists) {
+    // Validate *all* nested stable-ID arrays before the parent equality fast
+    // path. Otherwise an unchanged parent can pass through duplicate trades.
+    const validCollections = (value) => {
+      if (Array.isArray(value)) {
+        const keyed = value.some(item => record(item) && typeof item.id === 'string');
+        if (keyed) {
           const seen = new Set();
-          for (const item of list) {
+          for (const item of value) {
             if (!record(item) || typeof item.id !== 'string'
-              || !item.id || seen.has(item.id)) return { ok: false };
+              || !item.id || seen.has(item.id)) return false;
             seen.add(item.id);
           }
         }
+        return value.every(validCollections);
       }
+      return !record(value) || Object.values(value).every(validCollections);
+    };
+    if (!validCollections(base) || !validCollections(local) || !validCollections(server)) return null;
+    const walk = (before, mine, theirs) => {
       if (same(mine, before)) return { ok: true, value: theirs };
       if (same(theirs, before)) return { ok: true, value: mine };
       if (same(mine, theirs)) return { ok: true, value: mine };
@@ -871,6 +874,14 @@
           return true;
         };
         if (!noReorder(mine) || !noReorder(theirs)) return { ok: false };
+        // Preserve observable order: server order is used for common IDs.
+        // A local insertion before an existing record cannot be represented
+        // by blindly appending local-only IDs, so reject it instead.
+        let localInserted = false;
+        for (const item of mine) {
+          if (!beforeMap.has(item.id)) localInserted = true;
+          else if (localInserted) return { ok: false };
+        }
         const ids = [...theirs.map(item => item.id),
           ...mine.filter(item => !theirsMap.has(item.id)).map(item => item.id)];
         const combined = [];
