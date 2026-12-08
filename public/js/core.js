@@ -26,10 +26,18 @@
   };
   AV.pnum = (v) => {
     if (typeof v === 'number') return Number.isFinite(v) ? v : 0;
-    const n = parseFloat(String(v == null ? '' : v)
+    const raw = String(v == null ? '' : v)
       .replace(/\u00a0/g, '').replace(/\s/g, '').replace(/[$€£zł%x×]/gi, '')
-      .replace(/,(?=\d)/g, '.')
-      .replace(/,/g, ''));
+      // AV.money/AV.signed display negative values with the Unicode minus.
+      .replace(/\u2212/g, '-');
+    // Both locale formats occur in imports and pasted amounts. When both
+    // separators are present, the rightmost one is the decimal delimiter.
+    const normalized = raw.includes('.') && raw.includes(',')
+      ? (raw.lastIndexOf(',') > raw.lastIndexOf('.')
+        ? raw.replace(/\./g, '').replace(',', '.')
+        : raw.replace(/,/g, ''))
+      : raw.replace(/,(?=\d)/g, '.').replace(/,/g, '');
+    const n = parseFloat(normalized);
     return Number.isFinite(n) ? n : 0;
   };
   AV.money = (n, d = 2, cur = 'USDT') => {
