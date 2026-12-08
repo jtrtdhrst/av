@@ -17,6 +17,11 @@ assert.ok(monitor.includes('monitor-production-${{ github.event_name }}-${{ gith
 assert.ok(monitor.includes('needs: [verify-deploy]'));
 assert.ok(monitor.includes("needs.verify-deploy.outputs.deployed == 'true'"));
 assert.match(monitor, /\.sha == \$sha/);
+assert.match(deploy, /id: verify_production/);
+assert.match(deploy, /Restore fresh backup after late E2E failure/);
+assert.match(deploy, /steps\.verify_production\.outcome == 'failure'/);
+assert.match(deploy, /\.av-release-backup-created/);
+assert.match(deploy, /ROLLBACK: "true"/);
 assert.match(deploy, /Publish verified release provenance/);
 assert.match(deploy, /name: alphavault-release-provenance/);
 assert.match(monitor, /gh run download .*alphavault-release-provenance/);
