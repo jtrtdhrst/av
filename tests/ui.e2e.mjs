@@ -3282,7 +3282,24 @@ try {
       await AV.waitForPushIdle(15000);
       saved = await AV.pushStateImmediate();
     }
-    if (!saved) return '';
+    if (!saved) {
+      const current = await AV.apiFetch('/api/state');
+      const server = current.ok ? await current.json() : {};
+      let ack = {};
+      try { ack = JSON.parse(AV._lastUploadedStateJSON || '{}'); } catch {}
+      throw new Error('test trade save was blocked: ' + JSON.stringify({
+        blocked: AV._stateConflictBlocked,
+        saveError: AV.api.saveError,
+        currentRevision: AV.api.revision,
+        serverRevision: server.revision,
+        localTrades: AV.state.trades?.length,
+        remoteTrades: server.state?.trades?.length,
+        baselineTrades: ack.trades?.length,
+        ackUserMatches: AV._lastUploadedUserId === AV.currentUserId,
+        localHasTrade: AV.state.trades?.some(t => t.id === id),
+        remoteHasTrade: server.state?.trades?.some(t => t.id === id)
+      }));
+    }
     const response = await AV.apiFetch('/api/state');
     if (response.ok) AV.api.revision = (await response.json()).revision;
     return id;
