@@ -14,7 +14,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: monitor-production
+  # A scheduled probe must not cancel an in-flight post-deploy check.
+  group: monitor-production-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
