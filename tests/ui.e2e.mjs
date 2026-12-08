@@ -3310,7 +3310,20 @@ try {
       const server = current.ok ? await current.json() : {};
       let ack = {};
       try { ack = JSON.parse(AV._lastUploadedStateJSON || '{}'); } catch {}
+      const keys = [...new Set([...Object.keys(ack), ...Object.keys(AV.state), ...Object.keys(server.state || {})])];
+      const changed = (a, b) => JSON.stringify(a) !== JSON.stringify(b);
+      const conflictingTopLevel = keys.filter(k =>
+        AV.mergeConcurrentState({ [k]: ack[k] }, { [k]: AV.state[k] }, { [k]: server.state?.[k] }) === null
+      );
+      const baseById = new Map((ack.trades || []).map(x => [x.id, x]));
+      const localById = new Map((AV.state.trades || []).map(x => [x.id, x]));
+      const remoteById = new Map((server.state?.trades || []).map(x => [x.id, x]));
+      const changedLocalIds = [...localById.keys()].filter(k => changed(baseById.get(k), localById.get(k)));
+      const changedRemoteIds = [...remoteById.keys()].filter(k => changed(baseById.get(k), remoteById.get(k)));
       throw new Error('test trade save was blocked: ' + JSON.stringify({
+        conflictingTopLevel, changedLocalTradeCount: changedLocalIds.length,
+        changedRemoteTradeCount: changedRemoteIds.length,
+        overlappingTradeEditCount: changedLocalIds.filter(k => changedRemoteIds.includes(k)).length,
         blocked: AV._stateConflictBlocked,
         saveError: AV.api.saveError,
         currentRevision: AV.api.revision,
