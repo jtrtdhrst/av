@@ -1115,6 +1115,47 @@ try {
       && rejectedTradeSave.notClassifiedAsTwoTab,
     JSON.stringify(rejectedTradeSave));
 
+  const preexistingDraftReload = await page.evaluate(async () => {
+    const saved = {
+      apiFetch: AV.apiFetch, userId: AV.currentUserId,
+      state: AV.state, revision: AV.api.revision,
+      hydrated: AV._lastHydratedStateJSON,
+      blocked: AV._stateConflictBlocked
+    };
+    let getCount = 0;
+    try {
+      AV._stateConflictBlocked = false;
+      const clean = JSON.stringify(AV.state);
+      AV._lastHydratedStateJSON = clean;
+      AV.state = { ...AV.state, meta: { ...(AV.state.meta || {}), unsavedBeforeGet: 'preserve' } };
+      AV.apiFetch = async () => {
+        getCount++;
+        return { ok: true, status: 200,
+          json: async () => ({ userId: saved.userId, revision: 999,
+            state: { meta: { remoteWouldOverwrite: true } } }) };
+      };
+      const applied = await AV.reloadStateFromServer();
+      return {
+        responseNotApplied: applied === false,
+        getPrevented: getCount === 0,
+        localDraftRetained: AV.state.meta.unsavedBeforeGet === 'preserve',
+        revisionUnchanged: AV.api.revision === saved.revision
+      };
+    } finally {
+      AV.apiFetch = saved.apiFetch;
+      AV.state = saved.state;
+      AV.api.revision = saved.revision;
+      AV._lastHydratedStateJSON = saved.hydrated;
+      AV._stateConflictBlocked = saved.blocked;
+    }
+  });
+  log('Server reload cannot erase a pre-existing unsaved same-account draft',
+    preexistingDraftReload.responseNotApplied
+      && preexistingDraftReload.getPrevented
+      && preexistingDraftReload.localDraftRetained
+      && preexistingDraftReload.revisionUnchanged,
+    JSON.stringify(preexistingDraftReload));
+
   // plan: chipy rynku/biasu, poziomy, zatwierdzenie i trwały zapis w MySQL
   await page.click('.navg button[data-v="plan"]');
   const beforeLevels = await page.locator('#lvls .lvl').count();
