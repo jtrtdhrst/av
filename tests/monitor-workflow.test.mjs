@@ -17,6 +17,15 @@ assert.ok(monitor.includes('monitor-production-${{ github.event_name }}-${{ gith
 assert.ok(monitor.includes('needs: [verify-deploy]'));
 assert.ok(monitor.includes("needs.verify-deploy.outputs.deployed == 'true'"));
 assert.match(monitor, /\.sha == \$sha/);
+assert.match(deploy, /Publish verified release provenance/);
+assert.match(deploy, /name: alphavault-release-provenance/);
+assert.match(monitor, /gh run download .*alphavault-release-provenance/);
+assert.match(monitor, /release_sha: \$\{\{ steps\.gate\.outputs\.release_sha \}\}/);
+assert.match(monitor, /RELEASE_SHA: \$\{\{ needs\.verify-deploy\.outputs\.release_sha \}\}/);
+assert.ok(!monitor.includes('RELEASE_SHA: ${{ github.event.workflow_run.head_sha }}'),
+  'Must not attribute deployed revision from workflow_run head SHA');
+assert.match(monitor, /Mark failed deployment health as rollback \/ recovery check/);
+assert.match(monitor, /github\.event\.workflow_run\.conclusion == 'failure'/);
 assert.match(deploy, /Stamp immutable release revision/);
 assert.match(deploy, /public\/release\.json/);
 assert.match(deploy, /cmp -s public\/release\.json \/tmp\/av-deploy-release\.json/);
