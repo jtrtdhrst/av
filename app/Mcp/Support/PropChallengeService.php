@@ -138,7 +138,8 @@ final class PropChallengeService
     public function compute(array $challenge, array $trades, ?\DateTimeImmutable $now = null, ?array $accountNames = null): array
     {
         $c = self::normalize($challenge);
-        $today = ($now ?? new \DateTimeImmutable('now', Dates::tz()))->setTimezone(Dates::tz())->setTime(0, 0);
+        $currentInstant = $now ?? new \DateTimeImmutable('now', Dates::tz());
+        $today = $currentInstant->setTimezone(Dates::tz())->setTime(0, 0);
         $start = self::parseDay($c['startDate'], $today) ?? $today;
         $end = $c['endDate'] !== '' ? self::parseDay($c['endDate'], null) : null;
         $startBalance = $c['startBalance'] > 0 ? $c['startBalance'] : $c['accountSize'];
@@ -168,7 +169,8 @@ final class PropChallengeService
                 }
                 $day = $raw->setTimezone(Dates::tz())->setTime(0, 0);
                 // Future transactions must not pass a challenge prematurely.
-                if ($day < $start || $day > $today || ($end instanceof \DateTimeImmutable && $day > $end)) {
+                if ($raw > $currentInstant || $day < $start || $day > $today
+                    || ($end instanceof \DateTimeImmutable && $day > $end)) {
                     continue;
                 }
                 $row = $trade;
