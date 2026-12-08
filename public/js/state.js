@@ -1070,7 +1070,9 @@
               // unsaved draft. An actual pending late edit must not be reloaded.
               const hasPendingLateEdit = laterEdits && JSON.stringify(effective) !== retryStateJSON;
               AV._lastHydratedStateJSON = hasPendingLateEdit ? null : JSON.stringify(AV.state);
-              if (hasPendingLateEdit) AV.api.dirty = true;
+              // If the late edit was already represented by the successful
+              // merged write, there is nothing left to autosave.
+              AV.api.dirty = hasPendingLateEdit;
               succeeded = true;
               return true;
             }
