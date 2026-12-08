@@ -923,7 +923,7 @@ try {
         // Mode redundant represents an edit which is already included in the
         // merged write; the hydrated state should remain clean and reloadable.
         AV.state.trades[0].result = mode === 'redundant' ? 3 : 2;
-        AV.api.dirty = true;
+        AV.api.dirty = mode !== 'redundant';
       }
       releaseRetry();
       const completed = await task;
