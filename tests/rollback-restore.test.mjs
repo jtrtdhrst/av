@@ -49,15 +49,22 @@ try {
     const tar = invoke('tar', ['-czf', path.join(backups, id + '-' + part + '.tar.gz'), '-C', base, name]);
     assert.equal(tar.status, 0, tar.stderr);
   }
+  const jsPath = path.join(root, pub, 'js/state.js');
+  const appPath = path.join(root, papp, 'app/original.php');
+  const originalJsTimes = fs.statSync(jsPath);
+  const originalAppTimes = fs.statSync(appPath);
   put(pub + '/index.static.html', 'BROKEN_SHELL');
-  put(pub + '/js/state.js', 'BROKEN_JS');
+  // Equal length and identical mtime must not hide a changed file during rollback.
+  put(pub + '/js/state.js', 'BAD_JS!');
   put(pub + '/release.json', '{"sha":"BROKEN_RELEASE"}');
   put(pub + '/new-broken.js', 'REMOVE_ME');
   put(pub + '/uploads/avatar.jpg', 'USER_NEW_UPLOAD');
   put(pub + '/tmp/cache.json', 'RUNTIME_NEW');
   put(pub + '/.well-known/acme-challenge', 'ACME_NEW');
   put(pub + '/app-path.php', 'POINTER_NEW');
-  put(papp + '/app/original.php', 'BROKEN_APP');
+  put(papp + '/app/original.php', 'BAD_APP!');
+  fs.utimesSync(jsPath, originalJsTimes.atime, originalJsTimes.mtime);
+  fs.utimesSync(appPath, originalAppTimes.atime, originalAppTimes.mtime);
   put(papp + '/app/new-broken.php', 'REMOVE_ME');
   put(papp + '/config/broken.ini', 'REMOVE_ME');
   put(papp + '/config.json', 'BROKEN_PRIVATE_CONFIG');
