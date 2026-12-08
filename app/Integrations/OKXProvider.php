@@ -171,17 +171,34 @@ final class OKXProvider extends AbstractProvider
                 $parts = explode('-', $symbol);
                 $baseCcy = $parts[0] ?? '';
                 $quoteCcy = $parts[1] ?? '';
+                if (!in_array($quoteCcy, ['USDT', 'USDC', 'USD'], true)) {
+                    // Without FX conversion this P&L is denominated in BTC,
+                    // ETH or another quote asset, not the journal currency.
+                    throw new IntegrationException('unsupported_pnl_currency',
+                        'OKX: pary spot bez kwotowania USD/USDT/USDC wymagają osobnego przeliczenia PnL.', 422);
+                }
+                $side = strtolower((string) ($row['side'] ?? 'buy'));
                 if ($fee !== null && $fee !== 0.0) {
-                    if ($feeCcy === $baseCcy && in_array($quoteCcy, ['USDT', 'USDC', 'USD'], true)) {
-                        // OKX may charge spot fees in the base coin (e.g. BTC).
-                        // Convert to the quote unit of the journal P&L.
+                    if ($feeCcy === $baseCcy) {
+                        // OKX charges some spot buy fees in the base asset.
+                        // The acquired balance is fillSz + negative base fee.
+                        // Keep gross price and converted fee separately so
+                        // a later sale of the net quantity closes the cycle.
+                        if ($side === 'buy') {
+                            $netQty = $qty + $fee;
+                            if ($netQty <= 0) {
+                                throw new IntegrationException('invalid_response',
+                                    'OKX: opłata spot jest większa niż nabyta ilość.', 502);
+                            }
+                            $qty = $netQty;
+                        }
                         $fee *= $price;
-                    } elseif ($feeCcy !== $quoteCcy || !in_array($quoteCcy, ['USDT', 'USDC', 'USD'], true)) {
-                        // Never mix unrelated fee currencies into P&L.
+                    } elseif ($feeCcy !== $quoteCcy) {
+                        // Fees paid in third-party tokens require an FX quote;
+                        // do not invent a zero fee or a fake P&L.
                         $fee = null;
                     }
                 }
-                $side = strtolower((string) ($row['side'] ?? 'buy'));
                 $fills[] = [
                     'id' => Normalizer::fillId(
                         $row['billId'] ?? $row['tradeId'] ?? null,
