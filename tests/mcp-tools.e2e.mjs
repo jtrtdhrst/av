@@ -37,6 +37,18 @@ const LOCAL_ENV = {
   MCP_BUILD_SHA: '0123456789abcdef0123456789abcdef01234567',
 };
 
+// This E2E seeds dates from the live Warsaw calendar and talks to a real PHP
+// process. Starting it during Warsaw 23:59 would split fixtures across days.
+// Defer fixture clock capture to the new day instead of producing false fails.
+const warsawClock = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Europe/Warsaw', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false
+}).format(new Date());
+const [wallHour, wallMinute, wallSecond] = warsawClock.split(':').map(Number);
+if (wallHour === 23 && wallMinute === 59) {
+  const waitMs = (62 - wallSecond) * 1000;
+  console.log('MCP E2E: deferring calendar fixture capture across Warsaw midnight');
+  await new Promise((resolve) => setTimeout(resolve, waitMs));
+}
 const dayKey = (offset = 0) =>
   new Date(Date.now() + offset * 86400000).toLocaleDateString('sv-SE', { timeZone: 'Europe/Warsaw' });
 const TODAY = dayKey(0);

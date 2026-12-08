@@ -37,6 +37,7 @@ final class TaxService
         }
         $items = [];
         $totals = ['deposits' => 0.0, 'withdrawals' => 0.0, 'depositsPln' => 0.0, 'withdrawalsPln' => 0.0];
+        $unknownPln = ['deposits' => 0, 'withdrawals' => 0];
         foreach ((array) ($state['flows'] ?? []) as $flow) {
             if (!is_array($flow)) {
                 continue;
@@ -59,10 +60,18 @@ final class TaxService
             }
             if ($normalized['type'] === 'deposit') {
                 $totals['deposits'] += $normalized['amount'];
-                $totals['depositsPln'] += $normalized['valuePln'];
+                if ($normalized['valuePln'] === null) {
+                    $unknownPln['deposits']++;
+                } else {
+                    $totals['depositsPln'] += $normalized['valuePln'];
+                }
             } else {
                 $totals['withdrawals'] += $normalized['amount'];
-                $totals['withdrawalsPln'] += $normalized['valuePln'];
+                if ($normalized['valuePln'] === null) {
+                    $unknownPln['withdrawals']++;
+                } else {
+                    $totals['withdrawalsPln'] += $normalized['valuePln'];
+                }
             }
             $items[] = $normalized + ['account' => $flowAccount];
         }
@@ -78,8 +87,9 @@ final class TaxService
             'totals' => [
                 'deposits' => Numbers::round($totals['deposits']),
                 'withdrawals' => Numbers::round($totals['withdrawals']),
-                'depositsPln' => Numbers::round($totals['depositsPln']),
-                'withdrawalsPln' => Numbers::round($totals['withdrawalsPln']),
+                'depositsPln' => $unknownPln['deposits'] > 0 ? null : Numbers::round($totals['depositsPln']),
+                'withdrawalsPln' => $unknownPln['withdrawals'] > 0 ? null : Numbers::round($totals['withdrawalsPln']),
+                'unknownPlnCount' => $unknownPln['deposits'] + $unknownPln['withdrawals'],
             ],
             'range' => ['from' => $fromKey, 'to' => $toKey],
             'filters' => ['account' => $account !== '' ? $account : null, 'type' => $type !== '' ? $type : null],
@@ -202,16 +212,16 @@ final class TaxService
 
     private function normalizeFlow(array $flow): array
     {
-        $fx = Numbers::pnum($flow['fx'] ?? 1);
-        if ($fx <= 0) {
-            $fx = 1.0;
-        }
+        $currency = strtoupper((string) ($flow['currency'] ?? 'PLN'));
+        // Unknown/invalid FX must not be interpreted as 1 PLN per EUR/USD.
+        $rawFx = $currency === 'PLN' ? 1.0 : Numbers::pnum($flow['fx'] ?? 0);
+        $fx = $rawFx > 0 ? $rawFx : null;
         $fiat = Numbers::pnum($flow['fiat'] ?? 0);
         $typeRaw = (string) ($flow['type'] ?? '');
         $type = in_array($typeRaw, ['Wpłata', 'deposit'], true) ? 'deposit' : 'withdrawal';
         $taxRaw = (string) ($flow['tax'] ?? '');
         $taxKind = in_array($taxRaw, ['income', 'cost'], true) ? $taxRaw : ($type === 'deposit' ? 'cost' : 'income');
-        $currency = strtoupper((string) ($flow['currency'] ?? 'PLN'));
+
 
         return [
             'id' => (string) ($flow['id'] ?? ''),
@@ -221,8 +231,8 @@ final class TaxService
             'amount' => Numbers::round(Numbers::pnum($flow['amount'] ?? 0), 8),
             'currency' => $currency,
             'fiat' => Numbers::round($fiat),
-            'fx' => Numbers::round($fx, 6),
-            'valuePln' => Numbers::round($fiat * $fx),
+            'fx' => $fx !== null ? Numbers::round($fx, 6) : null,
+            'valuePln' => $fx !== null && $fiat > 0 ? Numbers::round($fiat * $fx) : null,
             'taxKind' => $taxKind,
         ];
     }

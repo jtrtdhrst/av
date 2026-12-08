@@ -158,8 +158,18 @@ jobs:
           ALPHA_VAULT_CONFIG: tests/config.test.json
         run: php tests/mcp-write.test.php
 
-      - name: MCP prop parity
-        run: node tests/prop-parity.mjs
+      - name: Financial invariant oracles (PHP)
+        run: php tests/financial-invariants.test.php
+
+      - name: Financial invariant oracles (browser calculations)
+        run: node tests/finance-aggregate-oracles.mjs
+
+      - name: MCP prop parity across browser time zones
+        run: |
+          TZ=UTC node tests/prop-parity.mjs
+          TZ=Europe/Warsaw node tests/prop-parity.mjs
+          TZ=America/Los_Angeles node tests/prop-parity.mjs
+          TZ=Asia/Tokyo node tests/prop-parity.mjs
 
       - name: MCP E2E
         env:

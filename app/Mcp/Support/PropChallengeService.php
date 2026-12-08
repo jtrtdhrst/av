@@ -61,7 +61,7 @@ final class PropChallengeService
     public static function parseDay(?string $value, ?\DateTimeImmutable $fallback = null): ?\DateTimeImmutable
     {
         $value = trim((string) $value);
-        if ($value !== '' && preg_match('/^(\d{4})-(\d{2})-(\d{2})/', $value, $m) === 1) {
+        if ($value !== '' && preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $value, $m) === 1) {
             $date = \DateTimeImmutable::createFromFormat('!Y-n-j', $m[1] . '-' . $m[2] . '-' . $m[3], Dates::tz());
             if ($date instanceof \DateTimeImmutable && $date->format('Y-m-d') === $m[1] . '-' . sprintf('%02d', (int) $m[2]) . '-' . sprintf('%02d', (int) $m[3])) {
                 return $date;
@@ -138,7 +138,8 @@ final class PropChallengeService
     public function compute(array $challenge, array $trades, ?\DateTimeImmutable $now = null, ?array $accountNames = null): array
     {
         $c = self::normalize($challenge);
-        $today = ($now ?? new \DateTimeImmutable('now', Dates::tz()))->setTimezone(Dates::tz())->setTime(0, 0);
+        $currentInstant = $now ?? new \DateTimeImmutable('now', Dates::tz());
+        $today = $currentInstant->setTimezone(Dates::tz())->setTime(0, 0);
         $start = self::parseDay($c['startDate'], $today) ?? $today;
         $end = $c['endDate'] !== '' ? self::parseDay($c['endDate'], null) : null;
         $startBalance = $c['startBalance'] > 0 ? $c['startBalance'] : $c['accountSize'];
@@ -148,34 +149,40 @@ final class PropChallengeService
 
         $list = [];
         foreach ($trades as $trade) {
-            if (!is_array($trade) || ($trade['result'] ?? null) === null) {
-                continue;
-            }
-            $value = (float) $trade['result'];
-            if (!is_finite($value)) {
+            if (!is_array($trade)) {
                 continue;
             }
             if ($accountKey !== '' && strtolower(trim((string) ($trade['account'] ?? ''))) !== $accountKey) {
                 continue;
             }
-            try {
-                $raw = new \DateTimeImmutable((string) ($trade['date'] ?? ''));
-            } catch (\Throwable) {
-                continue;
+            // Match the browser's realized legs: partial closes count on their
+            // own dates; the final close contributes only the remaining PnL.
+            foreach (Metrics::realizedEvents($trade) as $event) {
+                $value = (float) $event['result'];
+                if (!is_finite($value)) {
+                    continue;
+                }
+                try {
+                    $raw = new \DateTimeImmutable((string) $event['date']);
+                } catch (\Throwable) {
+                    continue;
+                }
+                $day = $raw->setTimezone(Dates::tz())->setTime(0, 0);
+                // Future transactions must not pass a challenge prematurely.
+                if ($raw > $currentInstant || $day < $start || $day > $today
+                    || ($end instanceof \DateTimeImmutable && $day > $end)) {
+                    continue;
+                }
+                $row = $trade;
+                $row['_day'] = $day;
+                $row['_at'] = $raw->getTimestamp();
+                $row['_i'] = count($list);
+                $row['_value'] = $value;
+                $list[] = $row;
             }
-            $day = $raw->setTimezone(Dates::tz())->setTime(0, 0);
-            if ($day < $start) {
-                continue;
-            }
-            if ($end instanceof \DateTimeImmutable && $day > $end) {
-                continue;
-            }
-            $trade['_day'] = $day;
-            $trade['_value'] = $value;
-            $list[] = $trade;
         }
-        usort($list, static fn (array $a, array $b): int => $a['_day'] <=> $b['_day']);
-
+        usort($list, static fn (array $a, array $b): int =>
+            ($a['_at'] <=> $b['_at']) ?: ($a['_i'] <=> $b['_i']));
         $equity = $startBalance;
         $peak = $startBalance;
         $minEquity = $startBalance;
@@ -216,7 +223,34 @@ final class PropChallengeService
         $dayStartBalance = $startBalance + $pnlBeforeToday;
         $basisAmount = $c['dailyBasis'] === 'dayStart' ? max(0.0, $dayStartBalance) : $startBalance;
         $dailyLimitAmount = $basisAmount * $c['dailyLossPct'] / 100;
-        $dailyLossAmount = max(0.0, -$todayPnl);
+        $dayKey = null;
+        $dayOpening = $startBalance;
+        $dailyRunning = 0.0;
+        $dailyTrough = 0.0;
+        $runningBalance = $startBalance;
+        $dailyBreachedEver = false;
+        $todayTrough = 0.0;
+        foreach ($list as $trade) {
+            $key = self::dateKey($trade['_day']);
+            if ($key !== $dayKey) {
+                $dayKey = $key;
+                $dayOpening = $runningBalance;
+                $dailyRunning = 0.0;
+                $dailyTrough = 0.0;
+            }
+            $dailyRunning += $trade['_value'];
+            $dailyTrough = min($dailyTrough, $dailyRunning);
+            $dayBasis = $c['dailyBasis'] === 'dayStart' ? max(0.0, $dayOpening) : $startBalance;
+            $dayLimit = $dayBasis * $c['dailyLossPct'] / 100;
+            if ($dayLimit > 0 && -$dailyTrough >= $dayLimit) {
+                $dailyBreachedEver = true;
+            }
+            if ($key === $todayKey) {
+                $todayTrough = $dailyTrough;
+            }
+            $runningBalance += $trade['_value'];
+        }
+        $dailyLossAmount = max(0.0, -$todayTrough);
         $dailyUsedPct = $dailyLimitAmount > 0 ? $dailyLossAmount / $dailyLimitAmount * 100 : 0.0;
 
         $drawdownUsedPct = $maxLossAmount > 0 ? $maxDrawdownAmount / $maxLossAmount * 100 : 0.0;
@@ -236,7 +270,7 @@ final class PropChallengeService
         $tradingDaysCount = count($tradingDays);
         $minDaysMet = $tradingDaysCount >= $c['minDays'];
 
-        $dailyBreached = $dailyLimitAmount > 0 && $dailyLossAmount >= $dailyLimitAmount;
+        $dailyBreached = $dailyBreachedEver;
         $drawdownBreached = $maxLossAmount > 0 && $maxDrawdownAmount >= $maxLossAmount;
         $status = 'active';
         if ($drawdownBreached || $dailyBreached) {
@@ -309,6 +343,15 @@ final class PropChallengeService
             && !in_array($accountKey, array_map(static fn (string $name): string => strtolower(trim($name)), $accountNames), true);
 
         $alerts = $this->alerts($c, $dailyLimitAmount, $dailyLossAmount, $dailyUsedPct, $maxLossAmount, $maxDrawdownAmount, $drawdownUsedPct, $drawdownBuffer, $targetReached, $status, $profitAmount, $targetAmount, $tradingDaysCount, $expired, $daysLeft);
+        if ($dailyBreachedEver && $dailyUsedPct < 100) {
+            array_unshift($alerts, [
+                'level' => 'danger', 'code' => 'daily-breach-history',
+                'title' => 'Przekroczony dzienny limit straty',
+                'text' => 'Późniejsze zyski nie cofają wcześniejszego naruszenia limitu.',
+            ]);
+            $alerts = array_values(array_filter($alerts,
+                static fn (array $alert): bool => ($alert['code'] ?? '') !== 'ok'));
+        }
 
         return [
             'challenge' => $c,

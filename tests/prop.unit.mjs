@@ -98,10 +98,10 @@ check('normalizacja: brak danych nie wywala się, wartości są przycięte', () 
 });
 
 /* ---------- filtrowanie transakcji ---------- */
-check('filtr dat: transakcje przed startem i po końcu są pomijane', () => {
+check('filtr dat: transakcje przed startem, przyszłe i po końcu są pomijane', () => {
   const m = compute({}, [trade(-31, 1000), trade(-30, 100), trade(10, 50), trade(11, 999)]);
-  assert.equal(m.n, 2);
-  assert.equal(m.profitAmount, 150);
+  assert.equal(m.n, 1);
+  assert.equal(m.profitAmount, 100);
 });
 
 check('filtr konta: tylko wybrane konto, bez względu na wielkość liter', () => {
@@ -205,7 +205,8 @@ check('obsunięcie statyczne: 10% = porażka, także po odbiciu', () => {
 });
 
 check('obsunięcie statyczne: bieżący bufor rośnie po odbiciu, ale max pozostaje', () => {
-  const m = compute({}, [trade(-5, -500), trade(-4, 300)]);
+  // This scenario isolates static drawdown from the separate daily-breach rule.
+  const m = compute({ dailyLossPct: 0 }, [trade(-5, -500), trade(-4, 300)]);
   assert.equal(m.maxDrawdownAmount, 500);
   assert.equal(m.drawdownBuffer, 800);
   assert.equal(m.status, 'active');
@@ -213,8 +214,9 @@ check('obsunięcie statyczne: bieżący bufor rośnie po odbiciu, ale max pozost
 
 check('trailing: szczyt podnosi linię stopu i łamie limit szybciej niż static', () => {
   const trades = [trade(-5, 1000), trade(-4, -1500)];
-  const trailing = compute({ drawdownType: 'trailing' }, trades);
-  const staticDd = compute({ drawdownType: 'static' }, trades);
+  // Compare trailing vs static without independent historical daily limits.
+  const trailing = compute({ drawdownType: 'trailing', dailyLossPct: 0 }, trades);
+  const staticDd = compute({ drawdownType: 'static', dailyLossPct: 0 }, trades);
   assert.equal(trailing.maxDrawdownAmount, 1500);
   assert.equal(trailing.status, 'failed');
   assert.equal(trailing.drawdownFloor, 10000);
