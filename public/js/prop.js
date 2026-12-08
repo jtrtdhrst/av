@@ -66,15 +66,18 @@
       const result = finiteValue(partial && partial.result);
       if (result == null) return;
       partialTotal += result;
-      const at = parseDay(partial.at) || parseDay(trade.date);
+      const hasValidTime = !!parseDay(partial.at);
+      const effectiveTime = hasValidTime ? partial.at : trade.date;
+      const at = parseDay(effectiveTime);
       events.push({ dateKey: at ? dateKey(at) : null,
-        at: String(partial.at || trade.date || ''), result });
+        at: String(effectiveTime || ''), result });
     });
     const total = finiteValue(trade && trade.result);
     if (total != null) {
-      const at = parseDay(trade.closedAt) || parseDay(trade.date);
+      const effectiveTime = parseDay(trade.closedAt) ? trade.closedAt : trade.date;
+      const at = parseDay(effectiveTime);
       events.push({ dateKey: at ? dateKey(at) : null,
-        at: String(trade.closedAt || trade.date || ''), result: total - partialTotal });
+        at: String(effectiveTime || ''), result: total - partialTotal });
     }
     return events;
   };
