@@ -931,6 +931,59 @@ try {
       && deferredSaveGuards.late.requestCount === 2,
     JSON.stringify(deferredSaveGuards));
 
+  const reloadSessionFence = await page.evaluate(async () => {
+    const saved = {
+      apiFetch: AV.apiFetch, userId: AV.currentUserId,
+      generation: AV._sessionGeneration, state: AV.state, revision: AV.api.revision,
+      ack: AV._lastUploadedStateJSON, ackUser: AV._lastUploadedUserId,
+      blocked: AV._stateConflictBlocked
+    };
+    let unlock, signalReady;
+    const ready = new Promise((resolve) => { signalReady = resolve; });
+    const blockedResponse = new Promise((resolve) => { unlock = resolve; });
+    try {
+      AV._stateConflictBlocked = false;
+      AV.apiFetch = async () => {
+        signalReady();
+        return blockedResponse;
+      };
+      const pending = AV.reloadStateFromServer();
+      await ready;
+      AV.currentUserId = saved.userId + 1;
+      AV._sessionGeneration++;
+      AV.state = { meta: { userBOnly: true } };
+      AV.api.revision = 999;
+      AV._lastUploadedStateJSON = 'user-B-ack';
+      AV._lastUploadedUserId = AV.currentUserId;
+      unlock({
+        ok: true, status: 200,
+        json: async () => ({ userId: saved.userId, revision: 42, state: { meta: { userAOnly: true } } })
+      });
+      const applied = await pending;
+      return {
+        staleIgnored: applied === false,
+        stateBelongsToB: AV.state?.meta?.userBOnly === true,
+        revisionBelongsToB: AV.api.revision === 999,
+        ackBelongsToB: AV._lastUploadedStateJSON === 'user-B-ack'
+      };
+    } finally {
+      AV.apiFetch = saved.apiFetch;
+      AV.currentUserId = saved.userId;
+      AV._sessionGeneration = saved.generation;
+      AV.state = saved.state;
+      AV.api.revision = saved.revision;
+      AV._lastUploadedStateJSON = saved.ack;
+      AV._lastUploadedUserId = saved.ackUser;
+      AV._stateConflictBlocked = saved.blocked;
+    }
+  });
+  log('Server reload ignores stale account-A response after switching to account B',
+    reloadSessionFence.staleIgnored
+      && reloadSessionFence.stateBelongsToB
+      && reloadSessionFence.revisionBelongsToB
+      && reloadSessionFence.ackBelongsToB,
+    JSON.stringify(reloadSessionFence));
+
   // plan: chipy rynku/biasu, poziomy, zatwierdzenie i trwały zapis w MySQL
   await page.click('.navg button[data-v="plan"]');
   const beforeLevels = await page.locator('#lvls .lvl').count();
