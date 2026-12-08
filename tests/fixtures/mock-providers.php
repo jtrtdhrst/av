@@ -114,7 +114,7 @@ if (str_starts_with($path, '/okx/')) {
             out(['code' => '0', 'msg' => '', 'data' => []]);
         }
         if ($apiKey === 'okx-partial-final') {
-            $base = intdiv($now, 86400000) * 86400000;
+            $base = intdiv($now, 3600000) * 3600000;
             $rows = [
                 ['posId' => 'okx-final', 'instId' => 'BTC-USDT-SWAP', 'instType' => 'SWAP', 'posSide' => 'net',
                     'direction' => 'short', 'type' => '2', 'openAvgPx' => '110', 'closeAvgPx' => '100',
@@ -132,7 +132,7 @@ if (str_starts_with($path, '/okx/')) {
         }
         if (in_array($apiKey, ['okx-over-500', 'okx-over-page-limit', 'okx-missing-position-cursor'], true)) {
             $total = $apiKey === 'okx-over-page-limit' ? 1001 : ($apiKey === 'okx-over-500' ? 501 : 100);
-            $base = intdiv($now, 86400000) * 86400000;
+            $base = intdiv($now, 3600000) * 3600000;
             $prefix = $apiKey === 'okx-over-page-limit' ? 'overflow-' : ($apiKey === 'okx-over-500' ? 'bulk-' : 'position-page1-');
             $rows = [];
             for ($i = 0; $i < $total && count($rows) < 100; $i++) {
@@ -155,7 +155,7 @@ if (str_starts_with($path, '/okx/')) {
             out(['code' => '0', 'msg' => '', 'data' => $rows]);
         }
         if ($apiKey === 'okx-inverse') {
-            $base = intdiv($now, 86400000) * 86400000;
+            $base = intdiv($now, 3600000) * 3600000;
             out(['code' => '0', 'msg' => '', 'data' => [[
                 'posId' => 'inverse-coin', 'instId' => 'BTC-USD-SWAP',
                 'ccy' => 'BTC', 'posSide' => 'long', 'direction' => 'long', 'type' => '2',
@@ -166,7 +166,7 @@ if (str_starts_with($path, '/okx/')) {
             ]]]);
         }
         if ($apiKey === 'okx-spot-error') {
-            $base = intdiv($now, 86400000) * 86400000;
+            $base = intdiv($now, 3600000) * 3600000;
             out(['code' => '0', 'msg' => '', 'data' => [[
                 'posId' => 'spot-error-unique', 'instId' => 'BTC-USDT-SWAP',
                 'instType' => 'SWAP', 'posSide' => 'long', 'direction' => 'long', 'type' => '2',
@@ -176,7 +176,7 @@ if (str_starts_with($path, '/okx/')) {
             ]]]);
         }
         if ($apiKey === 'okx-atomic-invalid') {
-            $base = intdiv($now, 86400000) * 86400000;
+            $base = intdiv($now, 3600000) * 3600000;
             out(['code' => '0', 'msg' => '', 'data' => [
                 ['posId' => 'atomic-good', 'instId' => 'SOL-USDT-SWAP', 'posSide' => 'long',
                     'direction' => 'long', 'type' => '2', 'openAvgPx' => '150', 'closeAvgPx' => '155',
@@ -190,7 +190,7 @@ if (str_starts_with($path, '/okx/')) {
                     'cTime' => (string) ($base - 7200000), 'uTime' => (string) ($base - 3600000)],
             ]]);
         }
-        $base = intdiv($now, 86400000) * 86400000;
+        $base = intdiv($now, 3600000) * 3600000;
         $rows = [
             [
                 'posId' => '111', 'instId' => 'BTC-USDT-SWAP', 'instType' => 'SWAP',
@@ -224,7 +224,7 @@ if (str_starts_with($path, '/okx/')) {
             out(['code' => '50001', 'msg' => 'Spot history unavailable', 'data' => []], 503);
         }
         if ($apiKey === 'okx-spot-non-stable') {
-            $base = intdiv($now, 86400000) * 86400000;
+            $base = intdiv($now, 3600000) * 3600000;
             out(['code' => '0', 'msg' => '', 'data' => [[
                 'billId' => 'coin-spot-buy', 'instId' => 'ETH-BTC', 'side' => 'buy',
                 'fillSz' => '1', 'fillPx' => '0.03', 'fee' => '0', 'feeCcy' => 'BTC',
@@ -232,7 +232,7 @@ if (str_starts_with($path, '/okx/')) {
             ]]]);
         }
         if ($apiKey === 'okx-spot-base-fee-sell') {
-            $base = intdiv($now, 86400000) * 86400000;
+            $base = intdiv($now, 3600000) * 3600000;
             out(['code' => '0', 'msg' => '', 'data' => [
                 ['billId' => 'spot-base-sell', 'instId' => 'BTC-USDT', 'side' => 'sell',
                     'fillSz' => '0.999', 'fillPx' => '101',
@@ -245,7 +245,7 @@ if (str_starts_with($path, '/okx/')) {
             ]]);
         }
         if ($apiKey === 'okx-spot-base-fee') {
-            $base = intdiv($now, 86400000) * 86400000;
+            $base = intdiv($now, 3600000) * 3600000;
             // Deliberately reverse ts ordering relative to fillTime:
             // the journal must use execution time instead of generation time.
             out(['code' => '0', 'msg' => '', 'data' => [
