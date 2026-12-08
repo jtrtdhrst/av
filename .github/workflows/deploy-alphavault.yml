@@ -126,6 +126,12 @@ jobs:
           set -euo pipefail
           find app public -name '*.php' -print0 | xargs -0 -n1 php -l
 
+      - name: Stamp immutable release revision
+        run: |
+          set -euo pipefail
+          printf '{"sha":"%s"}\\n' "$(git rev-parse HEAD)" > public/release.json
+          test "$(jq -r '.sha' public/release.json)" = "$(git rev-parse HEAD)"
+
       - name: Deploy
         env:
           LH_SSH_HOST: ${{ secrets.LH_SSH_HOST }}
@@ -208,6 +214,8 @@ jobs:
               grep -qi '^Cache-Control: no-store' /tmp/av-deploy-shell.headers
               grep -qi '^Content-Security-Policy:' /tmp/av-deploy-shell.headers
               grep -qi '^Strict-Transport-Security:' /tmp/av-deploy-shell.headers
+              curl -fsS --max-time 25 "https://alphavault.pl/release.json?deploy=${GITHUB_RUN_ID}" -o /tmp/av-deploy-release.json
+              cmp -s public/release.json /tmp/av-deploy-release.json
             ); then
               rollback_if_safe
               exit 1
@@ -248,4 +256,6 @@ jobs:
           grep -qi '^Cache-Control: no-store' /tmp/alphavault-shell-headers
           grep -qi '^Content-Security-Policy:' /tmp/alphavault-shell-headers
           grep -qi '^Strict-Transport-Security:' /tmp/alphavault-shell-headers
+          curl -fsS --max-time 25 "https://alphavault.pl/release.json?verify=${GITHUB_RUN_ID}" -o /tmp/alphavault-release.json
+          cmp -s public/release.json /tmp/alphavault-release.json
           echo "Production E2E verification passed."
