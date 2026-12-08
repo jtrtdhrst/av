@@ -177,21 +177,22 @@ final class OKXProvider extends AbstractProvider
                     throw new IntegrationException('unsupported_pnl_currency',
                         'OKX: pary spot bez kwotowania USD/USDT/USDC wymagają osobnego przeliczenia PnL.', 422);
                 }
-                $side = strtolower((string) ($row['side'] ?? 'buy'));
+                $side = strtolower((string) ($row['side'] ?? ''));
+                if (!in_array($side, ['buy', 'sell'], true)) {
+                    throw new IntegrationException('invalid_response', 'OKX: nieznany kierunek zlecenia spot.', 502);
+                }
                 if ($fee !== null && $fee !== 0.0) {
                     if ($feeCcy === $baseCcy) {
-                        // OKX charges some spot buy fees in the base asset.
-                        // The acquired balance is fillSz + negative base fee.
-                        // Keep gross price and converted fee separately so
-                        // a later sale of the net quantity closes the cycle.
-                        if ($side === 'buy') {
-                            $netQty = $qty + $fee;
-                            if ($netQty <= 0) {
-                                throw new IntegrationException('invalid_response',
-                                    'OKX: opłata spot jest większa niż nabyta ilość.', 502);
-                            }
-                            $qty = $netQty;
+                        // Effective change of base-coin holdings includes the
+                        // fee: buy adds fillSz + fee, sell removes fillSz - fee.
+                        // Convert the signed base fee to quote for net P&L;
+                        // the adjusted quantity and fee cancel artificial P&L.
+                        $netQty = $side === 'buy' ? $qty + $fee : $qty - $fee;
+                        if ($netQty <= 0) {
+                            throw new IntegrationException('invalid_response',
+                                'OKX: opłata spot jest większa niż ilość transakcji.', 502);
                         }
+                        $qty = $netQty;
                         $fee *= $price;
                     } elseif ($feeCcy !== $quoteCcy) {
                         // Fees paid in third-party tokens require an FX quote;
