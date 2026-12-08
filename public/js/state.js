@@ -13,8 +13,8 @@
 
   AV.state = null;
   AV._saveTimer = null;
-  // Exact last server-acknowledged snapshot. Used only to skip redundant
-  // best-effort unload writes; never used to serve or authorize reads.
+  // Exact last server-acknowledged snapshot. Used for no-op unload checks and
+  // conservative three-way conflict resolution; never for access decisions.
   AV._lastUploadedStateJSON = null;
   AV._lastUploadedUserId = null;
   AV.api = {
@@ -851,6 +851,10 @@
       if (res.status === 409) {
         AV.api.dirty = false;
         const latest = await AV.apiFetch('/api/state');
+        if (latest.status === 401) {
+          AV.forceSessionReset('Sesja wygasła. Zaloguj się ponownie.');
+          return false;
+        }
         if (!latest.ok) throw new Error('state conflict read HTTP ' + latest.status);
         const payload = await latest.json();
         if (payload.userId && Number(payload.userId) !== Number(AV.currentUserId)) {
@@ -870,6 +874,10 @@
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ state: merged, baseRevision: payload.revision, ownerId: AV.currentUserId })
           });
+          if (retry.status === 401) {
+            AV.forceSessionReset('Sesja wygasła. Zaloguj się ponownie.');
+            return false;
+          }
           if (retry.ok) {
             const retryPayload = await retry.json();
             // The user can edit while a network request is in flight. Merge
