@@ -318,10 +318,28 @@ try {
   assert.equal(spotSync.json.result.imported, 1, spotSync.text);
   trades = await stateTrades();
   const spotTrade = trades.find((trade) => String(trade.extId).startsWith('okx:BTC-USDT:spot-bill-buy:'));
-  assert.ok(spotTrade && Math.abs(spotTrade.result - 0.89) < 1e-8
+  assert.ok(spotTrade && Math.abs(spotTrade.result - 0.8899) < 1e-8
     && Math.abs(spotTrade.fee - 0.11) < 1e-8
     && spotTrade.durationMin === 20, JSON.stringify(spotTrade));
-  log('OKX: spot fillTime oraz fee w bazowej walucie', true);
+  log('OKX: spot fillTime, opłata w walucie bazowej i ilość netto', true);
+
+  // Reject unsupported PnL currencies instead of silently assigning USD.
+  for (const [key, prohibitedId] of [
+    ['okx-inverse', 'okx:pos:inverse-coin'],
+    ['okx-spot-non-stable', 'okx:ETH-BTC:coin-spot-buy'],
+  ]) {
+    const conn = await connect('okx', { apiKey: key, secretKey: 'okx-secret', passphrase: 'p' });
+    assert.equal(conn.res.status, 201, conn.text);
+    const before = await req('/api/state');
+    const invalid = await sync(conn.json.connection.id);
+    assert.equal(invalid.res.status, 422, invalid.text);
+    assert.equal(invalid.json.error, 'unsupported_pnl_currency', invalid.text);
+    const after = await req('/api/state');
+    assert.equal(after.json.revision, before.json.revision);
+    assert.deepEqual(after.json.state, before.json.state);
+    assert.equal(after.json.state.trades.some((trade) => String(trade.extId).includes(prohibitedId)), false);
+  }
+  log('OKX: brak niejawnego przeliczania BTC PnL na USD', true);
 
   // An endpoint failure must not save a partial positions-only batch.
   const partialFailureConn = await connect('okx', {
