@@ -827,6 +827,21 @@
     const record = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
     const same = (a, b) => a === b || (a !== MISSING && b !== MISSING && JSON.stringify(a) === JSON.stringify(b));
     const walk = (before, mine, theirs) => {
+      // Validate stable-ID arrays even when an equality shortcut would select
+      // one side unchanged. Never silently accept duplicate trade IDs.
+      const lists = [before, mine, theirs].filter(Array.isArray);
+      const keyed = lists.some(list =>
+        list.some(item => record(item) && typeof item.id === 'string'));
+      if (keyed) {
+        for (const list of lists) {
+          const seen = new Set();
+          for (const item of list) {
+            if (!record(item) || typeof item.id !== 'string'
+              || !item.id || seen.has(item.id)) return { ok: false };
+            seen.add(item.id);
+          }
+        }
+      }
       if (same(mine, before)) return { ok: true, value: theirs };
       if (same(theirs, before)) return { ok: true, value: mine };
       if (same(mine, theirs)) return { ok: true, value: mine };
