@@ -318,6 +318,9 @@ if (str_starts_with($path, '/bingx/')) {
         ]]);
     }
     if ($path === '/bingx/openApi/swap/v2/user/income') {
+        if ($apiKey === 'bingx-income-null') {
+            out(['code' => 0, 'msg' => '', 'data' => null]);
+        }
         if ($apiKey === 'bingx-income-1000') {
             $rows = [];
             for ($i = 0; $i < 1000; $i++) {
@@ -338,8 +341,11 @@ if (str_starts_with($path, '/bingx/')) {
         ]]]);
     }
      if ($path === '/bingx/openApi/swap/v1/trade/positionHistory') {
-        if (in_array($apiKey, ['bingx-page-101', 'bingx-page-overflow'], true)) {
+        if (in_array($apiKey, ['bingx-page-101', 'bingx-page-overflow', 'bingx-page-missing'], true)) {
             $page = (int) ($_GET['pageIndex'] ?? -1);
+            if ($apiKey === 'bingx-page-missing' && $page === 1) {
+                out(['code' => 0, 'msg' => '', 'data' => []]);
+            }
             // Reject incorrect 1-based or missing pagination in the adapter.
             if ($page < 0) {
                 out(['code' => 100400, 'msg' => 'Missing zero-based page index', 'data' => []]);
