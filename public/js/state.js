@@ -1137,19 +1137,26 @@
   };
 
   AV.reloadStateFromServer = async () => {
-    if (!AV.api.online || !AV.api.authenticated || !AV.currentUserId) return false;
+    if (!AV.api.online || !AV.api.authenticated || !AV.currentUserId || AV._stateConflictBlocked) return false;
+    const userId = AV.currentUserId;
+    const generation = AV._sessionGeneration;
+    const stillCurrent = () => AV.currentUserId === userId
+      && AV._sessionGeneration === generation && AV.api.authenticated;
     const res = await AV.apiFetch('/api/state');
-    if (!res.ok) return false;
+    if (!stillCurrent() || !res.ok) return false;
     const payload = await res.json();
-    if (payload.userId && Number(payload.userId) !== Number(AV.currentUserId)) {
+    if (!stillCurrent()) return false;
+    if (payload.userId && Number(payload.userId) !== Number(userId)) {
       AV.forceSessionReset('Sesja w tej karcie należy do innego konta. Odśwież stronę.');
       return false;
     }
     if (!payload.state) return false;
     AV.state = AV.normalizeServer(payload.state, { isDemo: !!AV.api.me?.isDemo });
     AV.api.revision = payload.revision || 1;
+    AV._lastUploadedStateJSON = JSON.stringify(payload.state);
+    AV._lastUploadedUserId = userId;
     const key = AV.stateKey();
-    if (key) { try { AV.safeSet(key, JSON.stringify(AV.state)); } catch {} }
+    if (key) AV.safeSet(key, JSON.stringify(AV.state));
     if (AV.renderAll) AV.renderAll();
     return true;
   };
