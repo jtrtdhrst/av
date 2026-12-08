@@ -973,13 +973,14 @@ try {
       apiFetch: AV.apiFetch, userId: AV.currentUserId,
       generation: AV._sessionGeneration, state: AV.state, revision: AV.api.revision,
       ack: AV._lastUploadedStateJSON, ackUser: AV._lastUploadedUserId,
-      blocked: AV._stateConflictBlocked
+      blocked: AV._stateConflictBlocked, hydrated: AV._lastHydratedStateJSON
     };
     let unlock, signalReady;
     const ready = new Promise((resolve) => { signalReady = resolve; });
     const blockedResponse = new Promise((resolve) => { unlock = resolve; });
     try {
       AV._stateConflictBlocked = false;
+      AV._lastHydratedStateJSON = JSON.stringify(AV.state);
       AV.apiFetch = async () => {
         signalReady();
         return blockedResponse;
@@ -1012,6 +1013,7 @@ try {
       AV._lastUploadedStateJSON = saved.ack;
       AV._lastUploadedUserId = saved.ackUser;
       AV._stateConflictBlocked = saved.blocked;
+      AV._lastHydratedStateJSON = saved.hydrated;
     }
   });
   log('Server reload ignores stale account-A response after switching to account B',
@@ -1026,7 +1028,7 @@ try {
       apiFetch: AV.apiFetch, userId: AV.currentUserId,
       generation: AV._sessionGeneration, state: AV.state, revision: AV.api.revision,
       ack: AV._lastUploadedStateJSON, ackUser: AV._lastUploadedUserId,
-      blocked: AV._stateConflictBlocked
+      blocked: AV._stateConflictBlocked, hydrated: AV._lastHydratedStateJSON
     };
     let unlock, signalReady;
     const ready = new Promise((resolve) => { signalReady = resolve; });
@@ -1037,6 +1039,7 @@ try {
       AV.api.revision = 42;
       AV._lastUploadedStateJSON = JSON.stringify(AV.state);
       AV._lastUploadedUserId = AV.currentUserId;
+      AV._lastHydratedStateJSON = JSON.stringify(AV.state);
       AV.apiFetch = async () => { signalReady(); return slowResponse; };
       const pending = AV.reloadStateFromServer();
       await ready;
@@ -1061,6 +1064,7 @@ try {
       AV._lastUploadedStateJSON = saved.ack;
       AV._lastUploadedUserId = saved.ackUser;
       AV._stateConflictBlocked = saved.blocked;
+      AV._lastHydratedStateJSON = saved.hydrated;
     }
   });
   log('Server reload cannot erase a local edit made while same-user GET is pending',
