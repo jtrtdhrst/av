@@ -3449,6 +3449,34 @@ try {
   } else {
     log('dziennik: wpis widoczny przy koncie poza statystykami', false, 'nie znaleziono konta przypisanego do testowej transakcji');
   }
+  // Earlier UI assertions deliberately mutate the in-memory trade list
+  // without persistence (to test filters and legacy checklists). Those drafts
+  // are not legal trade deletions and must not be sent in a later full-state
+  // PUT. Start the *next* authenticated save scenario from the exact server
+  // fixture; do not disable immutable-trade validation.
+  const closeFixtureReadback = await page.evaluate(async () => {
+    await AV.waitForPushIdle(15000);
+    const response = await AV.apiFetch('/api/state');
+    if (!response.ok) throw new Error('Cannot restore persisted trade fixture');
+    const payload = await response.json();
+    if (Number(payload.userId) !== Number(AV.currentUserId))
+      throw new Error('Fixture identity changed');
+    AV.state = AV.normalizeServer(payload.state, { isDemo: !!AV.api.me?.isDemo });
+    AV.applyServerUser(AV.api.me);
+    AV.api.revision = payload.revision;
+    AV._lastUploadedStateJSON = JSON.stringify(payload.state);
+    AV._lastUploadedUserId = AV.currentUserId;
+    AV._stateConflictBlocked = false;
+    AV.api.lastError = null;
+    AV.api.saveError = null;
+    AV.updateEnvBadge();
+    AV.renderAll();
+    return { revision: payload.revision, trades: AV.state.trades.length };
+  });
+  log('trade persistence scenario starts from server-authoritative revision',
+    closeFixtureReadback.revision > 0 && closeFixtureReadback.trades > 0,
+    JSON.stringify(closeFixtureReadback));
+
   // In-memory manipulation tests may have reloaded state; re-discover the
   // test trade by its unique note right before closing it.
   const closeId = await page.evaluate((note) =>
