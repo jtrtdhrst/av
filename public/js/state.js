@@ -1065,8 +1065,12 @@
               const key = AV.stateKey();
               if (key) AV.safeSet(key, JSON.stringify(AV.state));
               if (AV.renderAll) AV.renderAll();
-              AV._lastHydratedStateJSON = laterEdits ? retryStateJSON : JSON.stringify(AV.state);
-              if (laterEdits && JSON.stringify(effective) !== retryStateJSON) AV.api.dirty = true;
+              // A redundant late edit may already be included in the ACK.
+              // In that case the projected in-memory state is clean, not an
+              // unsaved draft. An actual pending late edit must not be reloaded.
+              const hasPendingLateEdit = laterEdits && JSON.stringify(effective) !== retryStateJSON;
+              AV._lastHydratedStateJSON = hasPendingLateEdit ? null : JSON.stringify(AV.state);
+              if (hasPendingLateEdit) AV.api.dirty = true;
               succeeded = true;
               return true;
             }
