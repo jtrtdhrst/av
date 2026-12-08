@@ -71,7 +71,9 @@ jobs:
       - name: Production monitor workflow contract
         run: |
           bash -n scripts/deploy-alphavault.sh
+          bash -n scripts/restore-alphavault.sh
           node tests/monitor-workflow.test.mjs
+          node tests/rollback-restore.test.mjs
 
       - name: Encoding guard
         run: |
