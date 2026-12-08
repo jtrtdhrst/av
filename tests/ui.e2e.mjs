@@ -690,8 +690,11 @@ try {
   await page.keyboard.press('ArrowRight');
   assert.equal(await page.locator('#mcpTabs button[aria-selected="true"]').getAttribute('data-mcp-client'), 'grok');
   await page.click('#mcpCopy');
-  await page.waitForTimeout(150);
-  assert.match(await page.locator('#toast').innerText(), /skopiowany/i);
+  // The shared toast may be replaced by an asynchronous prop risk alert.
+  // Verify the copy button's own confirmation after the clipboard promise.
+  await page.waitForFunction(() => document.querySelector('#mcpCopyLabel')?.textContent?.includes('Skopiowano'),
+    null, { timeout: 5000 });
+  assert.match(await page.locator('#mcpCopyLabel').innerText(), /Skopiowano/i);
   assert.equal(await page.locator('.mcp-permission-card').isVisible(), true);
   log('Mentor AI: integracje MCP + zakładki + kopiowanie', true);
 
