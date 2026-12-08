@@ -52,6 +52,20 @@ fixture.cases.forEach((testCase, index) => {
     checked++;
   }
   assert.equal(phpCase.n, js.n, `${testCase.name}: liczba transakcji`);
+  for (const [key, expected] of Object.entries(testCase.expect || {})) {
+    const actualJs = js[key], actualPhp = phpCase[key];
+    if (typeof expected === 'number') {
+      assert.ok(Math.abs(Number(actualJs) - expected) < 0.02,
+        `${testCase.name}: independent JS oracle ${key}: expected ${expected}, got ${actualJs}`);
+      assert.ok(Math.abs(Number(actualPhp) - expected) < 0.02,
+        `${testCase.name}: independent PHP oracle ${key}: expected ${expected}, got ${actualPhp}`);
+    } else {
+      assert.equal(actualJs, expected, `${testCase.name}: independent JS oracle ${key}`);
+      assert.equal(actualPhp, expected, `${testCase.name}: independent PHP oracle ${key}`);
+    }
+    checked += 2;
+  }
+
 });
 
 console.log(`PROP PARITY PASS  ·  ${fixture.cases.length} przypadki, ${checked} porównań`);
