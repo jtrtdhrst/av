@@ -161,6 +161,9 @@ jobs:
       - name: Financial invariant oracles (PHP)
         run: php tests/financial-invariants.test.php
 
+      - name: Financial invariant oracles (browser calculations)
+        run: node tests/finance-aggregate-oracles.mjs
+
       - name: MCP prop parity
         run: node tests/prop-parity.mjs
 
