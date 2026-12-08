@@ -274,6 +274,73 @@ try {
   assert.equal(okxTrade.json.error, 'read_only_required');
   log('OKX: klucz z handlem odrzucony', true);
 
+  // API key permissions must be explicitly read_only, not blank/withdraw/trade.
+  for (const key of ['okx-withdraw', 'okx-no-permission']) {
+    const rejected = await connect('okx', { apiKey: key, secretKey: 'okx-secret', passphrase: 'p' });
+    assert.equal(rejected.res.status, 422, rejected.text);
+    assert.equal(rejected.json.error, 'read_only_required', rejected.text);
+  }
+  log('OKX: wyłączone wypłaty i odrzucona pusta lista uprawnień', true);
+
+  // OKX position history returns cumulative position snapshots.
+  // Import the final close, ignore the partial close with the same posId.
+  const finalConn = await connect('okx', {
+    apiKey: 'okx-partial-final', secretKey: 'okx-secret', passphrase: 'p',
+  });
+  assert.equal(finalConn.res.status, 201, finalConn.text);
+  const finalSync = await sync(finalConn.json.connection.id);
+  assert.equal(finalSync.res.status, 200, finalSync.text);
+  assert.equal(finalSync.json.result.imported, 1, finalSync.text);
+  trades = await stateTrades();
+  const finalTrade = trades.find((trade) => trade.extId === 'okx:pos:okx-final');
+  assert.ok(finalTrade && finalTrade.dir === 's' && finalTrade.result === 9.7
+    && finalTrade.fee === 0.3 && finalTrade.durationMin === 120, JSON.stringify(finalTrade));
+  const finalAgain = await sync(finalConn.json.connection.id);
+  assert.equal(finalAgain.json.result.imported, 0, finalAgain.text);
+  log('OKX: final close vs partial, direction net, no fee double-count, dedup', true);
+
+  // The documented spot fee can be in base coin, and fillTime differs from ts.
+  const spotConn = await connect('okx', {
+    apiKey: 'okx-spot-base-fee', secretKey: 'okx-secret', passphrase: 'p',
+  });
+  assert.equal(spotConn.res.status, 201, spotConn.text);
+  const spotSync = await sync(spotConn.json.connection.id);
+  assert.equal(spotSync.res.status, 200, spotSync.text);
+  assert.equal(spotSync.json.result.imported, 1, spotSync.text);
+  trades = await stateTrades();
+  const spotTrade = trades.find((trade) => String(trade.extId).startsWith('okx:BTC-USDT:spot-bill-buy:'));
+  assert.ok(spotTrade && Math.abs(spotTrade.result - 0.89) < 1e-8
+    && Math.abs(spotTrade.fee - 0.11) < 1e-8
+    && spotTrade.durationMin === 20, JSON.stringify(spotTrade));
+  log('OKX: spot fillTime oraz fee w bazowej walucie', true);
+
+  // An endpoint failure must not save a partial positions-only batch.
+  const partialFailureConn = await connect('okx', {
+    apiKey: 'okx-spot-error', secretKey: 'okx-secret', passphrase: 'p',
+  });
+  assert.equal(partialFailureConn.res.status, 201, partialFailureConn.text);
+  const partialBefore = await req('/api/state');
+  const partialFailure = await sync(partialFailureConn.json.connection.id);
+  assert.equal(partialFailure.res.status, 502, partialFailure.text);
+  const partialAfter = await req('/api/state');
+  assert.equal(partialAfter.json.revision, partialBefore.json.revision);
+  assert.deepEqual(partialAfter.json.state, partialBefore.json.state);
+  log('OKX: awaria spot blokuje częściowy zapis i przesunięcie backfill', true);
+
+  // 50011/HTTP 429 is retried in a bounded way and never imported as empty.
+  const rateConn = await connect('okx', {
+    apiKey: 'okx-rate-limited', secretKey: 'okx-secret', passphrase: 'p',
+  });
+  assert.equal(rateConn.res.status, 201, rateConn.text);
+  const rateBefore = await req('/api/state');
+  const rateSync = await sync(rateConn.json.connection.id);
+  assert.equal(rateSync.res.status, 429, rateSync.text);
+  assert.equal(rateSync.json.error, 'rate_limited', rateSync.text);
+  const rateAfter = await req('/api/state');
+  assert.equal(rateAfter.json.revision, rateBefore.json.revision);
+  assert.deepEqual(rateAfter.json.state, rateBefore.json.state);
+  log('OKX: retry 50011, zachowanie danych i jawny błąd', true);
+
   // ---------- BingX ----------
   const bingx = await connect('bingx', { apiKey: 'bingx-read', secretKey: 'bingx-secret' });
   assert.equal(bingx.res.status, 201, bingx.text);
