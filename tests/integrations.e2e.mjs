@@ -337,6 +337,14 @@ try {
     && sellFeeTrade.durationMin === 20, JSON.stringify(sellFeeTrade));
   log('OKX: spot opłata pobrana w BTC przy SELL zamyka ilość netto', true);
 
+  // Reset only the test DB rate bucket between separate scenario groups;
+  // production rate limits remain unchanged and enforced.
+  const rateReset = spawnSync(php, ['tests/reset-integrations.php', '--rate-only'], {
+    cwd: ROOT,
+    env: { ...process.env, ALPHA_VAULT_CONFIG: CONFIG },
+    encoding: 'utf8'
+  });
+  assert.equal(rateReset.status, 0, rateReset.stderr || rateReset.stdout);
   // Reject unsupported PnL currencies instead of silently assigning USD.
   for (const [key, prohibitedId] of [
     ['okx-inverse', 'okx:pos:inverse-coin'],
@@ -446,14 +454,13 @@ try {
   log('WEEX: klucz z handlem zaakceptowany', true, weexTradeKey.json.connection.keyMask);
 
   // ---------- MetaTrader / MetaApi ----------
-  // The new OKX regression fixtures add several connects; clear the shared
-  // per-IP rate-limit bucket so later connects are not falsely throttled.
-  const rateReset = spawnSync(php, ['tests/reset-integrations.php', '--rate-only'], {
+  // Separate OKX regression burst from the legacy MetaTrader fixtures.
+  const metaRateReset = spawnSync(php, ['tests/reset-integrations.php', '--rate-only'], {
     cwd: ROOT,
     env: { ...process.env, ALPHA_VAULT_CONFIG: CONFIG },
     encoding: 'utf8'
   });
-  assert.equal(rateReset.status, 0, rateReset.stderr || rateReset.stdout);
+  assert.equal(metaRateReset.status, 0, metaRateReset.stderr || metaRateReset.stdout);
   const mt = await connect('mt5', { platform: 'mt5', server: 'Mock-Server', login: '81234567', password: 'investor', type: 'Live' });
   assert.equal(mt.res.status, 201, mt.text);
   const mtSync = await sync(mt.json.connection.id);
