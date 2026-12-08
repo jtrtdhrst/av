@@ -64,12 +64,14 @@
       if (result == null) return;
       partialTotal += result;
       const at = parseDay(partial.at) || parseDay(trade.date);
-      events.push({ dateKey: at ? dateKey(at) : null, result });
+      events.push({ dateKey: at ? dateKey(at) : null,
+        at: String(partial.at || trade.date || ''), result });
     });
     const total = finiteValue(trade && trade.result);
     if (total != null) {
       const at = parseDay(trade.closedAt) || parseDay(trade.date);
-      events.push({ dateKey: at ? dateKey(at) : null, result: total - partialTotal });
+      events.push({ dateKey: at ? dateKey(at) : null,
+        at: String(trade.closedAt || trade.date || ''), result: total - partialTotal });
     }
     return events;
   };
@@ -269,7 +271,8 @@
 
   function compute(challenge, trades, now = new Date(), accountNames = null) {
     const c = normalize(challenge);
-    const today = startOfDay(now instanceof Date && !Number.isNaN(now.getTime()) ? now : new Date());
+    const currentInstant = now instanceof Date && !Number.isNaN(now.getTime()) ? now : new Date();
+    const today = startOfDay(currentInstant);
     const start = parseDay(c.startDate, today);
     const end = parseDay(c.endDate, null);
     const startBalance = c.startBalance > 0 ? c.startBalance : c.accountSize;
@@ -283,8 +286,9 @@
         const value = finiteValue(event && event.result);
         const day = parseDay(event && (event.dateKey || event.date || event.at));
         // A future-dated close must not count as today's achieved equity.
-        if (value == null || !day || day > today || (start && day < start) || (end && day > end)) return [];
         const at = Date.parse(String(event.at || event.date || event.dateKey || ''));
+        if (value == null || !day || day > today || (start && day < start) || (end && day > end)
+          || (Number.isFinite(at) && at > currentInstant.getTime())) return [];
         return [{ ...trade, _day: day, _at: Number.isFinite(at) ? at : day.getTime(), _value: value }];
       }))
       .sort((a, b) => a._at - b._at || a._day - b._day);
