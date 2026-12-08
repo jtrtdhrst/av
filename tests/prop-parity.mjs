@@ -55,9 +55,13 @@ fixture.cases.forEach((testCase, index) => {
   for (const [key, expected] of Object.entries(testCase.expect || {})) {
     const actualJs = js[key], actualPhp = phpCase[key];
     if (typeof expected === 'number') {
-      assert.ok(Math.abs(Number(actualJs) - expected) < 0.02,
+      assert.ok(typeof actualJs === 'number' && Number.isFinite(actualJs),
+        `${testCase.name}: independent JS oracle ${key} must be a finite number, got ${actualJs}`);
+      assert.ok(typeof actualPhp === 'number' && Number.isFinite(actualPhp),
+        `${testCase.name}: independent PHP oracle ${key} must be a finite number, got ${actualPhp}`);
+      assert.ok(Math.abs(actualJs - expected) < 0.02,
         `${testCase.name}: independent JS oracle ${key}: expected ${expected}, got ${actualJs}`);
-      assert.ok(Math.abs(Number(actualPhp) - expected) < 0.02,
+      assert.ok(Math.abs(actualPhp - expected) < 0.02,
         `${testCase.name}: independent PHP oracle ${key}: expected ${expected}, got ${actualPhp}`);
     } else {
       assert.equal(actualJs, expected, `${testCase.name}: independent JS oracle ${key}`);
