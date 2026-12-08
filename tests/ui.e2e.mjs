@@ -86,6 +86,22 @@ try {
   await page.goto('/', { waitUntil: 'load' });
   await page.waitForFunction(() => window.AV && AV.ready);
   log('UI start', await page.locator('#auth').isVisible(), 'ekran logowania');
+  const numericPanelRegression = await page.evaluate(() => ({
+    polishGrouped: AV.pnum('1.234,56 zł'),
+    englishGrouped: AV.pnum('1,234.56 USD'),
+    formattedLoss: AV.pnum(AV.money(-1234.56, 2, 'PLN')),
+    negativePercentage: AV.pnum('−0,75%'),
+    fractionalPrice: AV.pnum('1.234'),
+    commaDecimal: AV.pnum('0,25')
+  }));
+  log('Panel parses grouped PL/EN amounts and formatted negative PnL without losing precision',
+    numericPanelRegression.polishGrouped === 1234.56
+      && numericPanelRegression.englishGrouped === 1234.56
+      && numericPanelRegression.formattedLoss === -1234.56
+      && numericPanelRegression.negativePercentage === -0.75
+      && numericPanelRegression.fractionalPrice === 1.234
+      && numericPanelRegression.commaDecimal === 0.25,
+    JSON.stringify(numericPanelRegression));
   const failedAuthStates = await page.evaluate(async () => {
     const execute = async (mode) => {
       const saved = {
