@@ -722,7 +722,8 @@ try {
     const saved = {
       state: AV.state, revision: AV.api.revision, dirty: AV.api.dirty,
       ack: AV._lastUploadedStateJSON, ackUser: AV._lastUploadedUserId,
-      lastError: AV.api.lastError, saveError: AV.api.saveError
+      lastError: AV.api.lastError, saveError: AV.api.saveError,
+      blocked: AV._stateConflictBlocked
     };
     const token = 'e2e-' + Date.now();
     const result = {};
@@ -771,6 +772,7 @@ try {
       AV.state = saved.state;
       AV.api.revision = restoredRevision;
       AV.api.dirty = saved.dirty;
+      AV._stateConflictBlocked = saved.blocked;
       AV._lastUploadedStateJSON = JSON.stringify(initial.state);
       AV._lastUploadedUserId = AV.currentUserId;
       AV.api.lastError = saved.lastError;
