@@ -162,13 +162,13 @@ final class PropChallengeService
                     continue;
                 }
                 try {
-                    $raw = new \\DateTimeImmutable((string) $event['date']);
-                } catch (\\Throwable) {
+                    $raw = new \DateTimeImmutable((string) $event['date']);
+                } catch (\Throwable) {
                     continue;
                 }
                 $day = $raw->setTimezone(Dates::tz())->setTime(0, 0);
                 // Future transactions must not pass a challenge prematurely.
-                if ($day < $start || $day > $today || ($end instanceof \\DateTimeImmutable && $day > $end)) {
+                if ($day < $start || $day > $today || ($end instanceof \DateTimeImmutable && $day > $end)) {
                     continue;
                 }
                 $row = $trade;
