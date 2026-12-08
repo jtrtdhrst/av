@@ -60,6 +60,19 @@ check($repaired['chat'][0]['html'] === 'Cześć {imie}', 'nested string repaired
 check($repaired['user']['name'] === 'Miłosz Spyrka', 'correct name unchanged');
 check($repaired['screens'] === $state['screens'], 'base64 unchanged');
 
+
+// The fast path must be conservative: never skip escaped legacy Unicode.
+$cleanJson = json_encode(['name' => 'Miłosz Spyrka', 'label' => 'Zażółć gęślą jaźń'], JSON_UNESCAPED_UNICODE);
+check(is_string($cleanJson) && !Encoding::jsonMayNeedRepair($cleanJson), 'canonical Polish JSON skips recursive repair');
+$legacyJson = json_encode(['name' => mojibake('Miłosz Spyrka')], JSON_UNESCAPED_UNICODE);
+check(is_string($legacyJson) && Encoding::jsonMayNeedRepair($legacyJson), 'raw legacy mojibake triggers recursive repair');
+$escapedLegacyJson = json_encode(['name' => mojibake('Miłosz Spyrka')]);
+check(is_string($escapedLegacyJson) && Encoding::jsonMayNeedRepair($escapedLegacyJson), 'escaped legacy mojibake triggers recursive repair');
+$decodedLegacy = json_decode((string) $escapedLegacyJson, true);
+check(Encoding::repairValue($decodedLegacy)['name'] === 'Miłosz Spyrka', 'escaped legacy mojibake is repaired');
+$asciiJson = json_encode(['message' => 'no encoding repair needed']);
+check(is_string($asciiJson) && !Encoding::jsonMayNeedRepair($asciiJson), 'plain ASCII skips recursive repair');
+
 if ($failed > 0) {
     fwrite(STDERR, "\n{$failed} test(s) failed.\n");
     exit(1);
