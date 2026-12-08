@@ -764,6 +764,26 @@ try {
         { trades: [{ id: 'a', result: 2 }] },
         { trades: [{ id: 'a', result: 3 }] }
       ) === null;
+      const combinedIndependent = AV.mergeConcurrentState(
+        { trades: [{ id: 'a', result: 1 }, { id: 'b', result: 1 }] },
+        { trades: [{ id: 'a', result: 2 }, { id: 'b', result: 1 }, { id: 'c', result: 4 }] },
+        { trades: [{ id: 'a', result: 1 }, { id: 'b', result: 3 }, { id: 'd', result: 5 }] }
+      );
+      result.independentTradeEditsMerged = combinedIndependent?.trades?.length === 4
+        && combinedIndependent.trades.find(t => t.id === 'a')?.result === 2
+        && combinedIndependent.trades.find(t => t.id === 'b')?.result === 3
+        && combinedIndependent.trades.find(t => t.id === 'c')?.result === 4
+        && combinedIndependent.trades.find(t => t.id === 'd')?.result === 5;
+      result.deleteVsEditRejected = AV.mergeConcurrentState(
+        { trades: [{ id: 'a', result: 1 }] },
+        { trades: [] },
+        { trades: [{ id: 'a', result: 2 }] }
+      ) === null;
+      result.duplicateTradeIdRejected = AV.mergeConcurrentState(
+        { trades: [{ id: 'a', result: 1 }] },
+        { trades: [{ id: 'a', result: 2 }, { id: 'a', result: 4 }] },
+        { trades: [{ id: 'a', result: 3 }] }
+      ) === null;
     } finally {
       // Restore the exact original fixture; synthetic edits cannot leak to
       // any later case in the suite, even if an assertion fails.
@@ -790,7 +810,10 @@ try {
       && concurrentPanelSave.keptServerOnOverlap
       && concurrentPanelSave.keptLocalDraftOnOverlap
       && concurrentPanelSave.userWarned
-      && concurrentPanelSave.arrayCollisionRejected,
+      && concurrentPanelSave.arrayCollisionRejected
+      && concurrentPanelSave.independentTradeEditsMerged
+      && concurrentPanelSave.deleteVsEditRejected
+      && concurrentPanelSave.duplicateTradeIdRejected,
     JSON.stringify(concurrentPanelSave));
 
   // Deferred network responses: regression for an account switch and a late
