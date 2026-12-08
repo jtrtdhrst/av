@@ -1,8 +1,13 @@
 name: Monitor production
 
 on:
+  workflow_run:
+    workflows: ["Deploy AlphaVault"]
+    types: [completed]
+    branches: [main]
   schedule:
-    - cron: "*/15 * * * *"
+    # Avoid the beginning-of-hour congestion of GitHub-hosted cron.
+    - cron: "7,22,37,52 * * * *"
   workflow_dispatch:
 
 permissions:
@@ -15,10 +20,28 @@ concurrency:
 jobs:
   health:
     name: Health + Discord sync
+    # workflow_run is only trusted for this repository's main-branch deploy.
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.head_branch == 'main' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 5
 
     steps:
+      - name: Record deployment provenance
+        if: github.event_name == 'workflow_run'
+        env:
+          DEPLOY_RUN: ${{ github.event.workflow_run.id }}
+          DEPLOY_SHA: ${{ github.event.workflow_run.head_sha }}
+          DEPLOY_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+        run: |
+          echo "Post-deploy monitoring for run ${DEPLOY_RUN} SHA ${DEPLOY_SHA}"
+          echo "Deployment conclusion: ${DEPLOY_CONCLUSION}"
+          if [ "${DEPLOY_CONCLUSION}" != "success" ]; then
+            echo "::warning::Upstream deployment did not succeed; checking rollback health."
+          fi
+
       - name: Check public health
         run: |
           set -euo pipefail
