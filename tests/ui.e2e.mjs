@@ -699,6 +699,98 @@ try {
   apiFixtureBackup = await page.evaluate(() => JSON.stringify(AV.state));
   fixtureUserId = await page.evaluate(async () => (await (await AV.apiFetch('/api/state')).json()).userId);
 
+  // Two-tab conflict regression against the disposable CI database. Never
+  // retry an entire stale snapshot over a newer server revision.
+  const concurrentPanelSave = await page.evaluate(async () => {
+    const load = async () => {
+      const response = await AV.apiFetch('/api/state');
+      if (!response.ok) throw new Error('conflict fixture GET ' + response.status);
+      return response.json();
+    };
+    const persist = async (state, revision) => {
+      const response = await AV.apiFetch('/api/state', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ state, baseRevision: revision, ownerId: AV.currentUserId })
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error('conflict fixture PUT ' + response.status + ': ' + (data.error || 'unknown'));
+      return data.revision;
+    };
+    const initial = await load();
+    if (!initial.state || typeof initial.revision !== 'number') throw new Error('missing server state fixture');
+    const saved = {
+      state: AV.state, revision: AV.api.revision, dirty: AV.api.dirty,
+      ack: AV._lastUploadedStateJSON, ackUser: AV._lastUploadedUserId,
+      lastError: AV.api.lastError, saveError: AV.api.saveError
+    };
+    const token = 'e2e-' + Date.now();
+    const result = {};
+    try {
+      const remote = JSON.parse(JSON.stringify(initial.state));
+      remote.meta = { ...(remote.meta || {}), twoTabRemote: token };
+      await persist(remote, initial.revision); // tab B saves first
+
+      const local = JSON.parse(JSON.stringify(initial.state));
+      local.meta = { ...(local.meta || {}), twoTabLocal: token };
+      AV.state = AV.normalizeServer(local, { isDemo: !!AV.api.me?.isDemo });
+      AV.api.revision = initial.revision; // tab A still at old revision
+      AV._lastUploadedStateJSON = JSON.stringify(initial.state);
+      AV._lastUploadedUserId = AV.currentUserId;
+      AV.api.dirty = false;
+      result.disjointSaveSucceeded = await AV.pushStateImmediate();
+      const combined = await load();
+      result.keptRemote = combined.state?.meta?.twoTabRemote === token;
+      result.keptLocal = combined.state?.meta?.twoTabLocal === token;
+
+      const nextRemote = JSON.parse(JSON.stringify(combined.state));
+      nextRemote.meta.twoTabShared = 'server-' + token;
+      await persist(nextRemote, combined.revision);
+      const nextLocal = JSON.parse(JSON.stringify(combined.state));
+      nextLocal.meta.twoTabShared = 'client-' + token;
+      AV.state = AV.normalizeServer(nextLocal, { isDemo: !!AV.api.me?.isDemo });
+      AV.api.revision = combined.revision;
+      AV._lastUploadedStateJSON = JSON.stringify(combined.state);
+      AV._lastUploadedUserId = AV.currentUserId;
+      AV.api.dirty = false;
+      result.overlapRejected = !(await AV.pushStateImmediate());
+      const postConflict = await load();
+      result.keptServerOnOverlap = postConflict.state?.meta?.twoTabShared === 'server-' + token;
+      result.keptLocalDraftOnOverlap = AV.state?.meta?.twoTabShared === 'client-' + token;
+      result.userWarned = String(AV.api.saveError || '').includes('Konflikt');
+      result.arrayCollisionRejected = AV.mergeConcurrentState(
+        { trades: [{ id: 'a', result: 1 }] },
+        { trades: [{ id: 'a', result: 2 }] },
+        { trades: [{ id: 'a', result: 3 }] }
+      ) === null;
+    } finally {
+      // Restore the exact original fixture; synthetic edits cannot leak to
+      // any later case in the suite, even if an assertion fails.
+      const current = await load();
+      const restoredRevision = await persist(initial.state, current.revision);
+      AV.state = saved.state;
+      AV.api.revision = restoredRevision;
+      AV.api.dirty = saved.dirty;
+      AV._lastUploadedStateJSON = JSON.stringify(initial.state);
+      AV._lastUploadedUserId = AV.currentUserId;
+      AV.api.lastError = saved.lastError;
+      AV.api.saveError = saved.saveError;
+      AV.updateEnvBadge();
+      if (AV.renderAll) AV.renderAll();
+    }
+    return result;
+  });
+  log('Two-tab writes merge disjoint changes and reject overlapping stale snapshots',
+    concurrentPanelSave.disjointSaveSucceeded
+      && concurrentPanelSave.keptRemote
+      && concurrentPanelSave.keptLocal
+      && concurrentPanelSave.overlapRejected
+      && concurrentPanelSave.keptServerOnOverlap
+      && concurrentPanelSave.keptLocalDraftOnOverlap
+      && concurrentPanelSave.userWarned
+      && concurrentPanelSave.arrayCollisionRejected,
+    JSON.stringify(concurrentPanelSave));
+
   // plan: chipy rynku/biasu, poziomy, zatwierdzenie i trwały zapis w MySQL
   await page.click('.navg button[data-v="plan"]');
   const beforeLevels = await page.locator('#lvls .lvl').count();
