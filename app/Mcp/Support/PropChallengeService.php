@@ -61,7 +61,7 @@ final class PropChallengeService
     public static function parseDay(?string $value, ?\DateTimeImmutable $fallback = null): ?\DateTimeImmutable
     {
         $value = trim((string) $value);
-        if ($value !== '' && preg_match('/^(\d{4})-(\d{2})-(\d{2})/', $value, $m) === 1) {
+        if ($value !== '' && preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $value, $m) === 1) {
             $date = \DateTimeImmutable::createFromFormat('!Y-n-j', $m[1] . '-' . $m[2] . '-' . $m[3], Dates::tz());
             if ($date instanceof \DateTimeImmutable && $date->format('Y-m-d') === $m[1] . '-' . sprintf('%02d', (int) $m[2]) . '-' . sprintf('%02d', (int) $m[3])) {
                 return $date;
