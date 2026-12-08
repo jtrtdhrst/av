@@ -923,17 +923,18 @@ try {
         // Mode redundant represents an edit which is already included in the
         // merged write; the hydrated state should remain clean and reloadable.
         AV.state.trades[0].result = mode === 'redundant' ? 3 : 2;
-        AV.api.dirty = mode !== 'redundant';
+        AV.api.dirty = true;
       }
       releaseRetry();
       const completed = await task;
       if (mode === 'redundant') {
         const cleanHydrated = AV._lastHydratedStateJSON === JSON.stringify(AV.state);
         const notBlocked = AV._stateConflictBlocked === false;
+        const noRedundantWriteQueued = AV.api.dirty === false;
         const cleanReload = await AV.reloadStateFromServer();
         return {
           saveSucceeded: completed === true,
-          cleanHydrated, notBlocked, cleanReload,
+          cleanHydrated, notBlocked, noRedundantWriteQueued, cleanReload,
           committedResultKept: AV.state.trades?.[0]?.result === 3,
           requestCount
         };
@@ -981,6 +982,7 @@ try {
     deferredSaveGuards.redundant.saveSucceeded
       && deferredSaveGuards.redundant.cleanHydrated
       && deferredSaveGuards.redundant.notBlocked
+      && deferredSaveGuards.redundant.noRedundantWriteQueued
       && deferredSaveGuards.redundant.cleanReload
       && deferredSaveGuards.redundant.committedResultKept
       && deferredSaveGuards.redundant.requestCount === 2
