@@ -259,3 +259,16 @@ jobs:
           curl -fsS --max-time 25 "https://alphavault.pl/release.json?verify=${GITHUB_RUN_ID}" -o /tmp/alphavault-release.json
           cmp -s public/release.json /tmp/alphavault-release.json
           echo "Production E2E verification passed."
+
+      - name: Publish verified release provenance
+        if: >-
+          (github.event_name == 'workflow_run'
+          || (github.event_name == 'workflow_dispatch'
+          && inputs.dry_run != true
+          && inputs.rollback != true))
+        uses: actions/upload-artifact@v4
+        with:
+          name: alphavault-release-provenance
+          path: public/release.json
+          retention-days: 30
+          if-no-files-found: error
