@@ -524,14 +524,15 @@ try {
   // ---------- podsumowanie ----------
   const list = await req('/api/connections');
   assert.equal(list.res.status, 200);
-  // All 16 successful OKX scenarios remain isolated by accountRef; the
-  // other 4 authorized provider fixtures also survive until explicit delete.
-  assert.equal(list.json.connections.length, 20, '16 OKX + BingX + 2 WEEX + MT5');
+  // All 16 successful OKX scenarios remain isolated by accountRef.
+  // WEEX test keys have the same provider/accountRef and replace each other;
+  // the MetaTrader API account and EA pairing remain two separate records.
+  assert.equal(list.json.connections.length, 20, '16 OKX + BingX + WEEX + 2 MT5');
   const counts = list.json.connections.reduce((acc, connection) => {
     acc[connection.provider] = (acc[connection.provider] || 0) + 1;
     return acc;
   }, {});
-  assert.deepEqual(counts, { okx: 16, bingx: 1, weex: 2, mt5: 1 });
+  assert.deepEqual(counts, { okx: 16, bingx: 1, weex: 1, mt5: 2 });
   assert.ok(!/okx-secret|weex-secret|bingx-secret|investorMode|"password"/.test(list.text), 'wyciek sekretów w API');
   const okxConn = list.json.connections.find((c) => c.provider === 'okx');
   assert.ok(okxConn && okxConn.keyMask.includes('••••'));
