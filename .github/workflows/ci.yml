@@ -68,6 +68,9 @@ jobs:
           node scripts/sync-docs.mjs --check
           node tests/docs.test.mjs
 
+      - name: Production monitor workflow contract
+        run: node tests/monitor-workflow.test.mjs
+
       - name: Encoding guard
         run: |
           npm run test:encoding
