@@ -194,7 +194,7 @@ jobs:
               return
             fi
             echo "::warning::Deployment verification failed. Restoring fresh pre-release backup."
-            if ! ROLLBACK=true ./scripts/deploy-alphavault.sh; then
+            if ! ROLLBACK=true ROLLBACK_BACKUP_ID="$(cat .av-release-backup-created)" ./scripts/deploy-alphavault.sh; then
               echo "::error::Automatic rollback failed; recovery required."
             fi
           }
@@ -286,7 +286,7 @@ jobs:
             exit 1
           fi
           echo "::warning::Late production E2E failure. Restoring fresh pre-release backup."
-          ./scripts/deploy-alphavault.sh
+          ROLLBACK_BACKUP_ID="$(cat .av-release-backup-created)" ./scripts/deploy-alphavault.sh
           echo "Late E2E rollback completed; deployment remains failed."
 
       - name: Publish verified release provenance
