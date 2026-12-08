@@ -784,6 +784,11 @@ try {
         { trades: [{ id: 'a', result: 2 }, { id: 'a', result: 4 }] },
         { trades: [{ id: 'a', result: 3 }] }
       ) === null;
+      result.oneSidedDuplicateRejected = AV.mergeConcurrentState(
+        { trades: [{ id: 'a', result: 1 }], meta: {} },
+        { trades: [{ id: 'a', result: 2 }, { id: 'a', result: 4 }], meta: {} },
+        { trades: [{ id: 'a', result: 1 }], meta: { serverEdit: true } }
+      ) === null;
     } finally {
       // Restore the exact original fixture; synthetic edits cannot leak to
       // any later case in the suite, even if an assertion fails.
@@ -813,7 +818,8 @@ try {
       && concurrentPanelSave.arrayCollisionRejected
       && concurrentPanelSave.independentTradeEditsMerged
       && concurrentPanelSave.deleteVsEditRejected
-      && concurrentPanelSave.duplicateTradeIdRejected,
+      && concurrentPanelSave.duplicateTradeIdRejected
+      && concurrentPanelSave.oneSidedDuplicateRejected,
     JSON.stringify(concurrentPanelSave));
 
   // Deferred network responses: regression for an account switch and a late
