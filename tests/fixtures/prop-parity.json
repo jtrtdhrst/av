@@ -423,6 +423,122 @@
         "n": 1,
         "status": "failed"
       }
+    },
+    {
+      "name": "missing-partial-time-falls-back-to-trade-date",
+      "challenge": {
+        "id": "ci-missing-partial-time-falls-back-to-trade-date",
+        "name": "missing-partial-time-falls-back-to-trade-date",
+        "account": "WEEX",
+        "currency": "USD",
+        "accountSize": 10000,
+        "startBalance": 10000,
+        "targetPct": 10,
+        "dailyLossPct": 5,
+        "maxLossPct": 10,
+        "drawdownType": "static",
+        "dailyBasis": "initial",
+        "minDays": 0,
+        "startDate": "2026-11-01",
+        "endDate": "2026-11-30"
+      },
+      "trades": [
+        {
+          "id": "missing-at",
+          "date": "2026-11-11T09:00:00+01:00",
+          "closedAt": "2026-11-12T10:00:00+01:00",
+          "result": 100,
+          "partials": [
+            {
+              "result": -500
+            }
+          ],
+          "account": "WEEX"
+        }
+      ],
+      "expect": {
+        "balance": 10100,
+        "profitAmount": 100,
+        "todayPnl": 600,
+        "dailyLossAmount": 0,
+        "tradingDays": 2,
+        "n": 2,
+        "status": "failed"
+      }
+    },
+    {
+      "name": "warsaw-midnight-included-from-utc-previous-day",
+      "challenge": {
+        "id": "ci-warsaw-midnight-included-from-utc-previous-day",
+        "name": "warsaw-midnight-included-from-utc-previous-day",
+        "account": "WEEX",
+        "currency": "USD",
+        "accountSize": 10000,
+        "startBalance": 10000,
+        "targetPct": 10,
+        "dailyLossPct": 5,
+        "maxLossPct": 10,
+        "drawdownType": "static",
+        "dailyBasis": "initial",
+        "minDays": 0,
+        "startDate": "2026-11-12",
+        "endDate": "2026-11-30"
+      },
+      "trades": [
+        {
+          "id": "midnight-included",
+          "date": "2026-11-11T23:30:00Z",
+          "closedAt": "2026-11-11T23:30:00Z",
+          "result": 50,
+          "account": "WEEX"
+        }
+      ],
+      "expect": {
+        "balance": 10050,
+        "profitAmount": 50,
+        "todayPnl": 50,
+        "dailyLossAmount": 0,
+        "tradingDays": 1,
+        "n": 1,
+        "status": "active"
+      }
+    },
+    {
+      "name": "warsaw-midnight-future-excluded",
+      "challenge": {
+        "id": "ci-warsaw-midnight-future-excluded",
+        "name": "warsaw-midnight-future-excluded",
+        "account": "WEEX",
+        "currency": "USD",
+        "accountSize": 10000,
+        "startBalance": 10000,
+        "targetPct": 10,
+        "dailyLossPct": 5,
+        "maxLossPct": 10,
+        "drawdownType": "static",
+        "dailyBasis": "initial",
+        "minDays": 0,
+        "startDate": "2026-11-01",
+        "endDate": "2026-11-30"
+      },
+      "trades": [
+        {
+          "id": "midnight-future",
+          "date": "2026-11-12T23:30:00Z",
+          "closedAt": "2026-11-12T23:30:00Z",
+          "result": 1000,
+          "account": "WEEX"
+        }
+      ],
+      "expect": {
+        "balance": 10000,
+        "profitAmount": 0,
+        "todayPnl": 0,
+        "dailyLossAmount": 0,
+        "tradingDays": 0,
+        "n": 0,
+        "status": "active"
+      }
     }
   ]
 }
