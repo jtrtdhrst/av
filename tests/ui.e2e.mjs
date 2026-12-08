@@ -690,14 +690,506 @@ try {
   await page.keyboard.press('ArrowRight');
   assert.equal(await page.locator('#mcpTabs button[aria-selected="true"]').getAttribute('data-mcp-client'), 'grok');
   await page.click('#mcpCopy');
-  await page.waitForTimeout(150);
-  assert.match(await page.locator('#toast').innerText(), /skopiowany/i);
+  // The shared toast may be replaced by an asynchronous prop risk alert.
+  // Verify the copy button's own confirmation after the clipboard promise.
+  await page.waitForFunction(() => document.querySelector('#mcpCopyLabel')?.textContent?.includes('Skopiowano'),
+    null, { timeout: 5000 });
+  assert.match(await page.locator('#mcpCopyLabel').innerText(), /Skopiowano/i);
   assert.equal(await page.locator('.mcp-permission-card').isVisible(), true);
   log('Mentor AI: integracje MCP + zakładki + kopiowanie', true);
 
   // backup stanu po stronie klienta (do przywrócenia po testach zapisu)
   apiFixtureBackup = await page.evaluate(() => JSON.stringify(AV.state));
   fixtureUserId = await page.evaluate(async () => (await (await AV.apiFetch('/api/state')).json()).userId);
+
+  // Two-tab conflict regression against the disposable CI database. Never
+  // retry an entire stale snapshot over a newer server revision.
+  const concurrentPanelSave = await page.evaluate(async () => {
+    const load = async () => {
+      const response = await AV.apiFetch('/api/state');
+      if (!response.ok) throw new Error('conflict fixture GET ' + response.status);
+      return response.json();
+    };
+    const persist = async (state, revision) => {
+      const response = await AV.apiFetch('/api/state', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ state, baseRevision: revision, ownerId: AV.currentUserId })
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error('conflict fixture PUT ' + response.status + ': ' + (data.error || 'unknown'));
+      return data.revision;
+    };
+    const initial = await load();
+    if (!initial.state || typeof initial.revision !== 'number') throw new Error('missing server state fixture');
+    const saved = {
+      state: AV.state, revision: AV.api.revision, dirty: AV.api.dirty,
+      ack: AV._lastUploadedStateJSON, ackUser: AV._lastUploadedUserId,
+      hydrated: AV._lastHydratedStateJSON,
+      lastError: AV.api.lastError, saveError: AV.api.saveError,
+      blocked: AV._stateConflictBlocked
+    };
+    const token = 'e2e-' + Date.now();
+    const result = {};
+    try {
+      const remote = JSON.parse(JSON.stringify(initial.state));
+      remote.meta = { ...(remote.meta || {}), twoTabRemote: token };
+      await persist(remote, initial.revision); // tab B saves first
+
+      const local = JSON.parse(JSON.stringify(initial.state));
+      local.meta = { ...(local.meta || {}), twoTabLocal: token };
+      AV.state = AV.normalizeServer(local, { isDemo: !!AV.api.me?.isDemo });
+      AV.api.revision = initial.revision; // tab A still at old revision
+      AV._lastUploadedStateJSON = JSON.stringify(initial.state);
+      AV._lastUploadedUserId = AV.currentUserId;
+      AV.api.dirty = false;
+      result.disjointSaveSucceeded = await AV.pushStateImmediate();
+      const combined = await load();
+      result.keptRemote = combined.state?.meta?.twoTabRemote === token;
+      result.keptLocal = combined.state?.meta?.twoTabLocal === token;
+
+      const nextRemote = JSON.parse(JSON.stringify(combined.state));
+      nextRemote.meta.twoTabShared = 'server-' + token;
+      await persist(nextRemote, combined.revision);
+      const nextLocal = JSON.parse(JSON.stringify(combined.state));
+      nextLocal.meta.twoTabShared = 'client-' + token;
+      AV.state = AV.normalizeServer(nextLocal, { isDemo: !!AV.api.me?.isDemo });
+      AV.api.revision = combined.revision;
+      AV._lastUploadedStateJSON = JSON.stringify(combined.state);
+      AV._lastUploadedUserId = AV.currentUserId;
+      AV.api.dirty = false;
+      result.overlapRejected = !(await AV.pushStateImmediate());
+      const postConflict = await load();
+      result.keptServerOnOverlap = postConflict.state?.meta?.twoTabShared === 'server-' + token;
+      result.keptLocalDraftOnOverlap = AV.state?.meta?.twoTabShared === 'client-' + token;
+      result.userWarned = String(AV.api.saveError || '').includes('Konflikt');
+      result.blockedRecoveryRejected = !(await AV.pushStateImmediate()) && AV._stateConflictBlocked;
+      const afterRejectedRetry = await load();
+      result.blockedRecoveryProtectedServer =
+        afterRejectedRetry.state?.meta?.twoTabShared === 'server-' + token;
+      // CI-only remote reversion makes the previously blocked local draft safe
+      // to replay. It must be preserved without a blind overwrite.
+      await persist(combined.state, afterRejectedRetry.revision);
+      result.blockedRecoverySucceeded = await AV.pushStateImmediate();
+      const afterSafeRecovery = await load();
+      result.safeRecoverySavedDraft = afterSafeRecovery.state?.meta?.twoTabShared === 'client-' + token;
+      result.safeRecoveryUnblocked = AV._stateConflictBlocked === false;
+      result.arrayCollisionRejected = AV.mergeConcurrentState(
+        { trades: [{ id: 'a', result: 1 }] },
+        { trades: [{ id: 'a', result: 2 }] },
+        { trades: [{ id: 'a', result: 3 }] }
+      ) === null;
+      const combinedIndependent = AV.mergeConcurrentState(
+        { trades: [{ id: 'a', result: 1 }, { id: 'b', result: 1 }] },
+        { trades: [{ id: 'a', result: 2 }, { id: 'b', result: 1 }, { id: 'c', result: 4 }] },
+        { trades: [{ id: 'a', result: 1 }, { id: 'b', result: 3 }, { id: 'd', result: 5 }] }
+      );
+      result.independentTradeEditsMerged = combinedIndependent?.trades?.length === 4
+        && combinedIndependent.trades.find(t => t.id === 'a')?.result === 2
+        && combinedIndependent.trades.find(t => t.id === 'b')?.result === 3
+        && combinedIndependent.trades.find(t => t.id === 'c')?.result === 4
+        && combinedIndependent.trades.find(t => t.id === 'd')?.result === 5;
+      result.deleteVsEditRejected = AV.mergeConcurrentState(
+        { trades: [{ id: 'a', result: 1 }] },
+        { trades: [] },
+        { trades: [{ id: 'a', result: 2 }] }
+      ) === null;
+      result.duplicateTradeIdRejected = AV.mergeConcurrentState(
+        { trades: [{ id: 'a', result: 1 }] },
+        { trades: [{ id: 'a', result: 2 }, { id: 'a', result: 4 }] },
+        { trades: [{ id: 'a', result: 3 }] }
+      ) === null;
+      result.oneSidedDuplicateRejected = AV.mergeConcurrentState(
+        { trades: [{ id: 'a', result: 1 }], meta: {} },
+        { trades: [{ id: 'a', result: 2 }, { id: 'a', result: 4 }], meta: {} },
+        { trades: [{ id: 'a', result: 1 }], meta: { serverEdit: true } }
+      ) === null;
+      result.unchangedParentDuplicateRejected = AV.mergeConcurrentState(
+        { trades: [{ id: 'a', result: 1 }] },
+        { trades: [{ id: 'a', result: 1 }] },
+        { trades: [{ id: 'a', result: 1 }, { id: 'a', result: 3 }] }
+      ) === null;
+      result.unsafeInsertionOrderRejected = AV.mergeConcurrentState(
+        { trades: [{ id: 'a', result: 1 }] },
+        { trades: [{ id: 'c', result: 7 }, { id: 'a', result: 1 }] },
+        { trades: [{ id: 'a', result: 3 }] }
+      ) === null;
+    } finally {
+      // Restore the exact original fixture; synthetic edits cannot leak to
+      // any later case in the suite, even if an assertion fails.
+      const current = await load();
+      const restoredRevision = await persist(initial.state, current.revision);
+      AV.state = saved.state;
+      AV.api.revision = restoredRevision;
+      AV.api.dirty = saved.dirty;
+      AV._stateConflictBlocked = saved.blocked;
+      AV._lastUploadedStateJSON = JSON.stringify(initial.state);
+      AV._lastUploadedUserId = AV.currentUserId;
+      AV._lastHydratedStateJSON = saved.hydrated;
+      AV.api.lastError = saved.lastError;
+      AV.api.saveError = saved.saveError;
+      AV.updateEnvBadge();
+      if (AV.renderAll) AV.renderAll();
+    }
+    return result;
+  });
+  log('Two-tab writes merge disjoint changes and reject overlapping stale snapshots',
+    concurrentPanelSave.disjointSaveSucceeded
+      && concurrentPanelSave.keptRemote
+      && concurrentPanelSave.keptLocal
+      && concurrentPanelSave.overlapRejected
+      && concurrentPanelSave.keptServerOnOverlap
+      && concurrentPanelSave.keptLocalDraftOnOverlap
+      && concurrentPanelSave.userWarned
+      && concurrentPanelSave.blockedRecoveryRejected
+      && concurrentPanelSave.blockedRecoveryProtectedServer
+      && concurrentPanelSave.blockedRecoverySucceeded
+      && concurrentPanelSave.safeRecoverySavedDraft
+      && concurrentPanelSave.safeRecoveryUnblocked
+      && concurrentPanelSave.arrayCollisionRejected
+      && concurrentPanelSave.independentTradeEditsMerged
+      && concurrentPanelSave.deleteVsEditRejected
+      && concurrentPanelSave.duplicateTradeIdRejected
+      && concurrentPanelSave.oneSidedDuplicateRejected
+      && concurrentPanelSave.unchangedParentDuplicateRejected
+      && concurrentPanelSave.unsafeInsertionOrderRejected,
+    JSON.stringify(concurrentPanelSave));
+
+  // Deferred network responses: regression for an account switch and a late
+  // conflicting edit while a safe retry is already in flight.
+  const deferredSaveGuards = await page.evaluate(async () => {
+    const saved = {
+      apiFetch: AV.apiFetch, userId: AV.currentUserId,
+      generation: AV._sessionGeneration, token: AV._saveRequestToken,
+      state: AV.state, revision: AV.api.revision, me: AV.api.me,
+      ack: AV._lastUploadedStateJSON, ackUser: AV._lastUploadedUserId,
+      hydrated: AV._lastHydratedStateJSON,
+      blocked: AV._stateConflictBlocked, pushing: AV.api.pushing,
+      dirty: AV.api.dirty, lastError: AV.api.lastError, saveError: AV.api.saveError,
+      lastSavedAt: AV.api.lastSavedAt
+    };
+    const response = (status, data) => ({ status, ok: status >= 200 && status < 300, json: async () => data });
+    const run = async (mode) => {
+      const owner = saved.userId;
+      const base = { meta: { original: 'yes' }, trades: [{ id: 'one', result: 1 }] };
+      const local = { meta: { original: 'yes', mine: 'local' }, trades: [{ id: 'one', result: 1 }] };
+      const remote = { meta: { original: 'yes' }, trades: [{ id: 'one', result: 3 }] };
+      let requestCount = 0;
+      let notifyRetry, releaseRetry;
+      const retryStarted = new Promise((resolve) => { notifyRetry = resolve; });
+      const heldRetry = new Promise((resolve) => { releaseRetry = resolve; });
+      AV.currentUserId = owner;
+      AV._sessionGeneration = saved.generation;
+      AV._saveRequestToken = null;
+      AV._stateConflictBlocked = false;
+      AV.api.pushing = false;
+      AV.api.dirty = false;
+      AV.api.lastError = null;
+      AV.api.saveError = null;
+      AV.state = local;
+      AV.api.revision = 11;
+      AV._lastUploadedStateJSON = JSON.stringify(base);
+      AV._lastUploadedUserId = owner;
+      AV.apiFetch = async (path, opts = {}) => {
+        if (path !== '/api/state') throw new Error('unexpected async save path');
+        if (!opts.method) {
+          const committed = mode === 'redundant' && requestCount >= 2;
+          const state = committed
+            ? { meta: { original: 'yes', mine: 'local' }, trades: [{ id: 'one', result: 3 }] }
+            : remote;
+          return response(200, { state, revision: committed ? 13 : 12, userId: owner });
+        }
+        requestCount++;
+        if (requestCount === 1) return response(409, { error: 'revision_conflict', revision: 12, userId: owner });
+        if (requestCount === 2) {
+          notifyRetry();
+          await heldRetry;
+          return response(200, { revision: 13, userId: owner });
+        }
+        throw new Error('unexpected extra write attempt');
+      };
+      const task = AV.pushStateImmediate();
+      await retryStarted;
+      if (mode === 'account') {
+        AV.currentUserId = owner + 1;
+        AV._sessionGeneration++;
+        AV._saveRequestToken = null;
+        AV.api.pushing = false;
+        AV.state = { meta: { ownerB: true }, trades: [] };
+        AV.api.revision = 99;
+        AV._lastUploadedStateJSON = 'account-b-ack';
+        AV._lastUploadedUserId = owner + 1;
+      } else {
+        // Mode redundant represents an edit which is already included in the
+        // merged write; the hydrated state should remain clean and reloadable.
+        AV.state.trades[0].result = mode === 'redundant' ? 3 : 2;
+        AV.api.dirty = true;
+      }
+      releaseRetry();
+      const completed = await task;
+      if (mode === 'redundant') {
+        const cleanHydrated = AV._lastHydratedStateJSON === JSON.stringify(AV.state);
+        const notBlocked = AV._stateConflictBlocked === false;
+        const noRedundantWriteQueued = AV.api.dirty === false;
+        const cleanReload = await AV.reloadStateFromServer();
+        return {
+          saveSucceeded: completed === true,
+          cleanHydrated, notBlocked, noRedundantWriteQueued, cleanReload,
+          committedResultKept: AV.state.trades?.[0]?.result === 3,
+          requestCount
+        };
+      }
+      return mode === 'account'
+        ? {
+          oldResponseIgnored: completed === false,
+          stateIsStillB: AV.state?.meta?.ownerB === true,
+          ackStillB: AV._lastUploadedStateJSON === 'account-b-ack',
+          revisionStillB: AV.api.revision === 99,
+          requestCount
+        }
+        : {
+          requiresResolution: completed === false && AV._stateConflictBlocked === true,
+          serverRevisionAcknowledged: AV.api.revision === 13,
+          confirmedTrade: JSON.parse(AV._lastUploadedStateJSON || '{}').trades?.[0]?.result === 3,
+          localDraftPreserved: AV.state?.trades?.[0]?.result === 2,
+          actionableWarning: String(AV.api.saveError || '').includes('nowsza edycja'),
+          requestCount
+        };
+    };
+    try {
+      return { account: await run('account'), late: await run('late'), redundant: await run('redundant') };
+    } finally {
+      AV.apiFetch = saved.apiFetch;
+      AV.currentUserId = saved.userId;
+      AV._sessionGeneration = saved.generation;
+      AV._saveRequestToken = saved.token;
+      AV._stateConflictBlocked = saved.blocked;
+      AV.api.pushing = saved.pushing;
+      AV.api.dirty = saved.dirty;
+      AV.api.lastError = saved.lastError;
+      AV.api.saveError = saved.saveError;
+      AV.api.lastSavedAt = saved.lastSavedAt;
+      AV.api.revision = saved.revision;
+      AV.api.me = saved.me;
+      AV.state = saved.state;
+      AV._lastUploadedStateJSON = saved.ack;
+      AV._lastUploadedUserId = saved.ackUser;
+      AV._lastHydratedStateJSON = saved.hydrated;
+      AV.updateEnvBadge();
+    }
+  });
+  log('Deferred save: account switch cannot leak A state into B, and late trade edits remain safe',
+    deferredSaveGuards.redundant.saveSucceeded
+      && deferredSaveGuards.redundant.cleanHydrated
+      && deferredSaveGuards.redundant.notBlocked
+      && deferredSaveGuards.redundant.noRedundantWriteQueued
+      && deferredSaveGuards.redundant.cleanReload
+      && deferredSaveGuards.redundant.committedResultKept
+      && deferredSaveGuards.redundant.requestCount === 2
+      && deferredSaveGuards.account.oldResponseIgnored
+      && deferredSaveGuards.account.stateIsStillB
+      && deferredSaveGuards.account.ackStillB
+      && deferredSaveGuards.account.revisionStillB
+      && deferredSaveGuards.account.requestCount === 2
+      && deferredSaveGuards.late.requiresResolution
+      && deferredSaveGuards.late.serverRevisionAcknowledged
+      && deferredSaveGuards.late.confirmedTrade
+      && deferredSaveGuards.late.localDraftPreserved
+      && deferredSaveGuards.late.actionableWarning
+      && deferredSaveGuards.late.requestCount === 2,
+    JSON.stringify(deferredSaveGuards));
+
+  const reloadSessionFence = await page.evaluate(async () => {
+    const saved = {
+      apiFetch: AV.apiFetch, userId: AV.currentUserId,
+      generation: AV._sessionGeneration, state: AV.state, revision: AV.api.revision,
+      ack: AV._lastUploadedStateJSON, ackUser: AV._lastUploadedUserId,
+      blocked: AV._stateConflictBlocked, hydrated: AV._lastHydratedStateJSON
+    };
+    let unlock, signalReady;
+    const ready = new Promise((resolve) => { signalReady = resolve; });
+    const blockedResponse = new Promise((resolve) => { unlock = resolve; });
+    try {
+      AV._stateConflictBlocked = false;
+      AV._lastHydratedStateJSON = JSON.stringify(AV.state);
+      AV.apiFetch = async () => {
+        signalReady();
+        return blockedResponse;
+      };
+      const pending = AV.reloadStateFromServer();
+      await ready;
+      AV.currentUserId = saved.userId + 1;
+      AV._sessionGeneration++;
+      AV.state = { meta: { userBOnly: true } };
+      AV.api.revision = 999;
+      AV._lastUploadedStateJSON = 'user-B-ack';
+      AV._lastUploadedUserId = AV.currentUserId;
+      unlock({
+        ok: true, status: 200,
+        json: async () => ({ userId: saved.userId, revision: 42, state: { meta: { userAOnly: true } } })
+      });
+      const applied = await pending;
+      return {
+        staleIgnored: applied === false,
+        stateBelongsToB: AV.state?.meta?.userBOnly === true,
+        revisionBelongsToB: AV.api.revision === 999,
+        ackBelongsToB: AV._lastUploadedStateJSON === 'user-B-ack'
+      };
+    } finally {
+      AV.apiFetch = saved.apiFetch;
+      AV.currentUserId = saved.userId;
+      AV._sessionGeneration = saved.generation;
+      AV.state = saved.state;
+      AV.api.revision = saved.revision;
+      AV._lastUploadedStateJSON = saved.ack;
+      AV._lastUploadedUserId = saved.ackUser;
+      AV._stateConflictBlocked = saved.blocked;
+      AV._lastHydratedStateJSON = saved.hydrated;
+    }
+  });
+  log('Server reload ignores stale account-A response after switching to account B',
+    reloadSessionFence.staleIgnored
+      && reloadSessionFence.stateBelongsToB
+      && reloadSessionFence.revisionBelongsToB
+      && reloadSessionFence.ackBelongsToB,
+    JSON.stringify(reloadSessionFence));
+
+  const reloadLocalEditFence = await page.evaluate(async () => {
+    const saved = {
+      apiFetch: AV.apiFetch, userId: AV.currentUserId,
+      generation: AV._sessionGeneration, state: AV.state, revision: AV.api.revision,
+      ack: AV._lastUploadedStateJSON, ackUser: AV._lastUploadedUserId,
+      blocked: AV._stateConflictBlocked, hydrated: AV._lastHydratedStateJSON
+    };
+    let unlock, signalReady;
+    const ready = new Promise((resolve) => { signalReady = resolve; });
+    const slowResponse = new Promise((resolve) => { unlock = resolve; });
+    try {
+      AV._stateConflictBlocked = false;
+      AV.state = { meta: { original: 'yes' } };
+      AV.api.revision = 42;
+      AV._lastUploadedStateJSON = JSON.stringify(AV.state);
+      AV._lastUploadedUserId = AV.currentUserId;
+      AV._lastHydratedStateJSON = JSON.stringify(AV.state);
+      AV.apiFetch = async () => { signalReady(); return slowResponse; };
+      const pending = AV.reloadStateFromServer();
+      await ready;
+      AV.state.meta.localEditWhileWaiting = 'preserve-me';
+      unlock({
+        ok: true, status: 200,
+        json: async () => ({ userId: saved.userId, revision: 43, state: { meta: { olderServer: true } } })
+      });
+      const result = await pending;
+      return {
+        responseIgnored: result === false,
+        localEditPreserved: AV.state.meta.localEditWhileWaiting === 'preserve-me',
+        revisionUnchanged: AV.api.revision === 42,
+        ackUnchanged: AV._lastUploadedStateJSON === JSON.stringify({ meta: { original: 'yes' } })
+      };
+    } finally {
+      AV.apiFetch = saved.apiFetch;
+      AV.currentUserId = saved.userId;
+      AV._sessionGeneration = saved.generation;
+      AV.state = saved.state;
+      AV.api.revision = saved.revision;
+      AV._lastUploadedStateJSON = saved.ack;
+      AV._lastUploadedUserId = saved.ackUser;
+      AV._stateConflictBlocked = saved.blocked;
+      AV._lastHydratedStateJSON = saved.hydrated;
+    }
+  });
+  log('Server reload cannot erase a local edit made while same-user GET is pending',
+    reloadLocalEditFence.responseIgnored
+      && reloadLocalEditFence.localEditPreserved
+      && reloadLocalEditFence.revisionUnchanged
+      && reloadLocalEditFence.ackUnchanged,
+    JSON.stringify(reloadLocalEditFence));
+
+  const rejectedTradeSave = await page.evaluate(async () => {
+    const saved = {
+      apiFetch: AV.apiFetch,
+      state: AV.state, revision: AV.api.revision,
+      lastError: AV.api.lastError, saveError: AV.api.saveError,
+      dirty: AV.api.dirty, blocked: AV._stateConflictBlocked
+    };
+    let requests = 0;
+    try {
+      AV._stateConflictBlocked = false;
+      AV.apiFetch = async (path, opts = {}) => {
+        requests++;
+        if (path !== '/api/state' || opts.method !== 'PUT')
+          throw new Error('Rejected trade mutation must not trigger a retry or server-state GET');
+        return {
+          status: 409, ok: false,
+          json: async () => ({ error: 'closed_trade_metrics_unsupported',
+            message: 'Cannot safely recalculate this closed trade.' })
+        };
+      };
+      const accepted = await AV.pushStateImmediate();
+      return {
+        rejected: accepted === false,
+        requests,
+        revisionUnchanged: AV.api.revision === saved.revision,
+        notClassifiedAsTwoTab: !AV._stateConflictBlocked
+          && String(AV.api.saveError || '').includes('Cannot safely recalculate')
+      };
+    } finally {
+      AV.apiFetch = saved.apiFetch;
+      AV.state = saved.state;
+      AV.api.revision = saved.revision;
+      AV.api.lastError = saved.lastError;
+      AV.api.saveError = saved.saveError;
+      AV.api.dirty = saved.dirty;
+      AV._stateConflictBlocked = saved.blocked;
+      AV.updateEnvBadge();
+    }
+  });
+  log('Trade-rule HTTP 409 is never mistaken for a revision conflict or retried',
+    rejectedTradeSave.rejected && rejectedTradeSave.requests === 1
+      && rejectedTradeSave.revisionUnchanged
+      && rejectedTradeSave.notClassifiedAsTwoTab,
+    JSON.stringify(rejectedTradeSave));
+
+  const preexistingDraftReload = await page.evaluate(async () => {
+    const saved = {
+      apiFetch: AV.apiFetch, userId: AV.currentUserId,
+      state: AV.state, revision: AV.api.revision,
+      hydrated: AV._lastHydratedStateJSON,
+      blocked: AV._stateConflictBlocked
+    };
+    let getCount = 0;
+    try {
+      AV._stateConflictBlocked = false;
+      const clean = JSON.stringify(AV.state);
+      AV._lastHydratedStateJSON = clean;
+      AV.state = { ...AV.state, meta: { ...(AV.state.meta || {}), unsavedBeforeGet: 'preserve' } };
+      AV.apiFetch = async () => {
+        getCount++;
+        return { ok: true, status: 200,
+          json: async () => ({ userId: saved.userId, revision: 999,
+            state: { meta: { remoteWouldOverwrite: true } } }) };
+      };
+      const applied = await AV.reloadStateFromServer();
+      return {
+        responseNotApplied: applied === false,
+        getPrevented: getCount === 0,
+        localDraftRetained: AV.state.meta.unsavedBeforeGet === 'preserve',
+        revisionUnchanged: AV.api.revision === saved.revision
+      };
+    } finally {
+      AV.apiFetch = saved.apiFetch;
+      AV.state = saved.state;
+      AV.api.revision = saved.revision;
+      AV._lastHydratedStateJSON = saved.hydrated;
+      AV._stateConflictBlocked = saved.blocked;
+    }
+  });
+  log('Server reload cannot erase a pre-existing unsaved same-account draft',
+    preexistingDraftReload.responseNotApplied
+      && preexistingDraftReload.getPrevented
+      && preexistingDraftReload.localDraftRetained
+      && preexistingDraftReload.revisionUnchanged,
+    JSON.stringify(preexistingDraftReload));
 
   // plan: chipy rynku/biasu, poziomy, zatwierdzenie i trwały zapis w MySQL
   await page.click('.navg button[data-v="plan"]');
@@ -3033,6 +3525,37 @@ try {
   } else {
     log('dziennik: wpis widoczny przy koncie poza statystykami', false, 'nie znaleziono konta przypisanego do testowej transakcji');
   }
+  // Earlier UI assertions deliberately mutate the in-memory trade list
+  // without persistence (to test filters and legacy checklists). Those drafts
+  // are not legal trade deletions and must not be sent in a later full-state
+  // PUT. Start the *next* authenticated save scenario from the exact server
+  // fixture; do not disable immutable-trade validation.
+  const closeFixtureReadback = await page.evaluate(async () => {
+    await AV.waitForPushIdle(15000);
+    const response = await AV.apiFetch('/api/state');
+    if (!response.ok) throw new Error('Cannot restore persisted trade fixture');
+    const payload = await response.json();
+    if (Number(payload.userId) !== Number(AV.currentUserId))
+      throw new Error('Fixture identity changed');
+    AV.state = AV.normalizeServer(payload.state, { isDemo: !!AV.api.me?.isDemo });
+    AV.applyServerUser(AV.api.me);
+    AV.api.revision = payload.revision;
+    AV._lastUploadedStateJSON = JSON.stringify(payload.state);
+    AV._lastUploadedUserId = AV.currentUserId;
+    AV._lastHydratedStateJSON = JSON.stringify(AV.state);
+    AV._stateConflictBlocked = false;
+    AV.api.lastError = null;
+    AV.api.saveError = null;
+    AV.updateEnvBadge();
+    AV.renderAll();
+    const cleanReload = await AV.reloadStateFromServer();
+    return { revision: payload.revision, trades: AV.state.trades.length, cleanReload };
+  });
+  log('trade persistence scenario starts from server-authoritative revision',
+    closeFixtureReadback.revision > 0 && closeFixtureReadback.trades > 0
+      && closeFixtureReadback.cleanReload === true,
+    JSON.stringify(closeFixtureReadback));
+
   // In-memory manipulation tests may have reloaded state; re-discover the
   // test trade by its unique note right before closing it.
   const closeId = await page.evaluate((note) =>
@@ -3073,7 +3596,37 @@ try {
       await AV.waitForPushIdle(15000);
       saved = await AV.pushStateImmediate();
     }
-    if (!saved) return '';
+    if (!saved) {
+      const current = await AV.apiFetch('/api/state');
+      const server = current.ok ? await current.json() : {};
+      let ack = {};
+      try { ack = JSON.parse(AV._lastUploadedStateJSON || '{}'); } catch {}
+      const keys = [...new Set([...Object.keys(ack), ...Object.keys(AV.state), ...Object.keys(server.state || {})])];
+      const changed = (a, b) => JSON.stringify(a) !== JSON.stringify(b);
+      const conflictingTopLevel = keys.filter(k =>
+        AV.mergeConcurrentState({ [k]: ack[k] }, { [k]: AV.state[k] }, { [k]: server.state?.[k] }) === null
+      );
+      const baseById = new Map((ack.trades || []).map(x => [x.id, x]));
+      const localById = new Map((AV.state.trades || []).map(x => [x.id, x]));
+      const remoteById = new Map((server.state?.trades || []).map(x => [x.id, x]));
+      const changedLocalIds = [...localById.keys()].filter(k => changed(baseById.get(k), localById.get(k)));
+      const changedRemoteIds = [...remoteById.keys()].filter(k => changed(baseById.get(k), remoteById.get(k)));
+      throw new Error('test trade save was blocked: ' + JSON.stringify({
+        conflictingTopLevel, changedLocalTradeCount: changedLocalIds.length,
+        changedRemoteTradeCount: changedRemoteIds.length,
+        overlappingTradeEditCount: changedLocalIds.filter(k => changedRemoteIds.includes(k)).length,
+        blocked: AV._stateConflictBlocked,
+        saveError: AV.api.saveError,
+        currentRevision: AV.api.revision,
+        serverRevision: server.revision,
+        localTrades: AV.state.trades?.length,
+        remoteTrades: server.state?.trades?.length,
+        baselineTrades: ack.trades?.length,
+        ackUserMatches: AV._lastUploadedUserId === AV.currentUserId,
+        localHasTrade: AV.state.trades?.some(t => t.id === id),
+        remoteHasTrade: server.state?.trades?.some(t => t.id === id)
+      }));
+    }
     const response = await AV.apiFetch('/api/state');
     if (response.ok) AV.api.revision = (await response.json()).revision;
     return id;

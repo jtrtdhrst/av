@@ -13,10 +13,16 @@
 
   AV.state = null;
   AV._saveTimer = null;
-  // Exact last server-acknowledged snapshot. Used only to skip redundant
-  // best-effort unload writes; never used to serve or authorize reads.
+  // Exact last server-acknowledged snapshot. Used for no-op unload checks and
+  // conservative three-way conflict resolution; never for access decisions.
   AV._lastUploadedStateJSON = null;
   AV._lastUploadedUserId = null;
+  // The post-hydration local snapshot differs from raw server JSON because
+  // server-authorized identity and connection status are projected into UI state.
+  AV._lastHydratedStateJSON = null;
+  AV._sessionGeneration = 0;
+  AV._saveRequestToken = null;
+  AV._stateConflictBlocked = false;
   AV.api = {
     online: false,
     authenticated: false,
@@ -522,6 +528,12 @@
   };
 
   AV.forceSessionReset = (message) => {
+    AV._sessionGeneration++;
+    AV._saveRequestToken = null;
+    AV._stateConflictBlocked = false;
+    AV._lastHydratedStateJSON = null;
+    AV.api.pushing = false;
+    AV.api.dirty = false;
     AV.api.authenticated = false;
     AV.api.serverAuthorized = false;
     AV.api.ready = false;
@@ -542,6 +554,12 @@
 
   AV.bootstrap = async () => {
     // Authentication can switch during the lifetime of a page.
+    AV._sessionGeneration++;
+    AV._lastHydratedStateJSON = null;
+    AV._saveRequestToken = null;
+    AV._stateConflictBlocked = false;
+    AV.api.pushing = false;
+    AV.api.dirty = false;
     AV._lastUploadedStateJSON = null;
     AV._lastUploadedUserId = null;
     AV.api.accessDenied = false;
@@ -620,6 +638,9 @@
       if (hadState) {
         AV.state = AV.normalizeServer(payload.state, { isDemo: !!me.user?.isDemo });
         AV.api.revision = payload.revision || 1;
+        // The initial GET is a server-acknowledged baseline for safe tab merges.
+        AV._lastUploadedStateJSON = JSON.stringify(payload.state);
+        AV._lastUploadedUserId = userId;
       } else {
         AV.state = AV.normalizeServer(me.user?.isDemo ? AV.buildDemo() : AV.buildEmpty(), { isDemo: !!me.user?.isDemo });
         AV.api.revision = 0;
@@ -629,6 +650,8 @@
       await AV.loadEvents();
       await AV.loadMacroEvents();
       await AV.loadWearables();
+      // A clean local baseline is set only after every startup projection.
+      AV._lastHydratedStateJSON = JSON.stringify(AV.state);
       AV.api.ready = true;
       if (!hadState || taxMigrated || AV.state.subscription.expired !== !!me.user?.subscription?.expired) {
         await AV.pushStateImmediate();
@@ -789,6 +812,8 @@
   AV.eventTimeLabel = (event) => event ? (event.startLabel || '') : '';
 
   AV.schedulePush = () => {
+    // New user edits may trigger one safe rebase attempt. An unresolved
+    // conflict is never resent blindly; pagehide writes stay disabled.
     clearTimeout(AV._pushTimer);
     AV._pushTimer = setTimeout(() => AV.pushStateImmediate(), 300);
   };
@@ -803,58 +828,278 @@
     tick();
   });
 
+  // Three-way merge for independent edits from two tabs. Arrays are atomic:
+  // if both tabs modify the same array, refuse rather than lose a trade.
+  AV.mergeConcurrentState = (base, local, server) => {
+    const MISSING = Symbol('missing');
+    const record = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+    const same = (a, b) => a === b || (a !== MISSING && b !== MISSING && JSON.stringify(a) === JSON.stringify(b));
+    // Validate *all* nested stable-ID arrays before the parent equality fast
+    // path. Otherwise an unchanged parent can pass through duplicate trades.
+    const validCollections = (value) => {
+      if (Array.isArray(value)) {
+        const keyed = value.some(item => record(item) && typeof item.id === 'string');
+        if (keyed) {
+          const seen = new Set();
+          for (const item of value) {
+            if (!record(item) || typeof item.id !== 'string'
+              || !item.id || seen.has(item.id)) return false;
+            seen.add(item.id);
+          }
+        }
+        return value.every(validCollections);
+      }
+      return !record(value) || Object.values(value).every(validCollections);
+    };
+    if (!validCollections(base) || !validCollections(local) || !validCollections(server)) return null;
+    const walk = (before, mine, theirs) => {
+      if (same(mine, before)) return { ok: true, value: theirs };
+      if (same(theirs, before)) return { ok: true, value: mine };
+      if (same(mine, theirs)) return { ok: true, value: mine };
+      if (Array.isArray(before) && Array.isArray(mine) && Array.isArray(theirs)) {
+        // Merge stable-ID collections by record, not by entire array. A new
+        // trade in one tab must not conflict with a different trade in another.
+        // Unidentified/duplicated records and meaningful reorders fail closed.
+        const index = (list) => {
+          const map = new Map();
+          for (const item of list) {
+            if (!record(item) || typeof item.id !== 'string' || !item.id || map.has(item.id)) return null;
+            map.set(item.id, item);
+          }
+          return map;
+        };
+        const beforeMap = index(before), mineMap = index(mine), theirsMap = index(theirs);
+        if (!beforeMap || !mineMap || !theirsMap) return { ok: false };
+        const baselineOrder = new Map(before.map((item, pos) => [item.id, pos]));
+        const noReorder = (list) => {
+          let last = -1;
+          for (const item of list) {
+            if (!baselineOrder.has(item.id)) continue;
+            const pos = baselineOrder.get(item.id);
+            if (pos < last) return false;
+            last = pos;
+          }
+          return true;
+        };
+        if (!noReorder(mine) || !noReorder(theirs)) return { ok: false };
+        // Preserve observable order: server order is used for common IDs.
+        // A local insertion before an existing record cannot be represented
+        // by blindly appending local-only IDs, so reject it instead.
+        let localInserted = false;
+        for (const item of mine) {
+          if (!beforeMap.has(item.id)) localInserted = true;
+          else if (localInserted) return { ok: false };
+        }
+        const ids = [...theirs.map(item => item.id),
+          ...mine.filter(item => !theirsMap.has(item.id)).map(item => item.id)];
+        const combined = [];
+        for (const id of ids) {
+          const part = walk(
+            beforeMap.has(id) ? beforeMap.get(id) : MISSING,
+            mineMap.has(id) ? mineMap.get(id) : MISSING,
+            theirsMap.has(id) ? theirsMap.get(id) : MISSING
+          );
+          if (!part.ok) return part;
+          if (part.value !== MISSING) combined.push(part.value);
+        }
+        return { ok: true, value: combined };
+      }
+      if (!record(before) || !record(mine) || !record(theirs)) return { ok: false };
+      const merged = Object.create(null);
+      const keys = new Set([...Object.keys(before), ...Object.keys(mine), ...Object.keys(theirs)]);
+      for (const key of keys) {
+        const part = walk(
+          Object.hasOwn(before, key) ? before[key] : MISSING,
+          Object.hasOwn(mine, key) ? mine[key] : MISSING,
+          Object.hasOwn(theirs, key) ? theirs[key] : MISSING
+        );
+        if (!part.ok) return part;
+        if (part.value !== MISSING) merged[key] = part.value;
+      }
+      return { ok: true, value: merged };
+    };
+    return record(base) && record(local) && record(server)
+      ? (walk(base, local, server).value ?? null)
+      : null;
+  };
+
   AV.pushStateImmediate = async () => {
     if (!AV.api.online || !AV.api.authenticated || !AV.api.ready || !AV.state) return false;
     clearTimeout(AV._pushTimer);
     if (AV.api.pushing) { AV.api.dirty = true; return false; }
+    const savingUserId = AV.currentUserId;
+    const sessionGeneration = AV._sessionGeneration;
+    const requestToken = {};
+    AV._saveRequestToken = requestToken;
+    const sameSession = () => AV.currentUserId === savingUserId
+      && AV._sessionGeneration === sessionGeneration
+      && AV._saveRequestToken === requestToken
+      && AV.api.authenticated === true;
     AV.api.pushing = true;
     let succeeded = false;
     try {
+      if (AV._stateConflictBlocked) {
+        // A previous overlapping edit blocked writes. Never submit the draft
+        // using a potentially current revision: first read the server and
+        // prove a three-way merge is now safe.
+        const latest = await AV.apiFetch('/api/state');
+        if (!sameSession()) return false;
+        if (latest.status === 401) {
+          AV.forceSessionReset('Sesja wygasła. Zaloguj się ponownie.');
+          return false;
+        }
+        if (!latest.ok) throw new Error('conflict recovery HTTP ' + latest.status);
+        const snapshot = await latest.json();
+        if (!sameSession()) return false;
+        if (snapshot.userId && Number(snapshot.userId) !== Number(savingUserId)) {
+          AV.forceSessionReset('Sesja w tej karcie należy do innego konta.');
+          return false;
+        }
+        let base = null;
+        if (AV._lastUploadedUserId === savingUserId && AV._lastUploadedStateJSON) {
+          try { base = JSON.parse(AV._lastUploadedStateJSON); } catch {}
+        }
+        const recovered = base && snapshot.state
+          && AV.mergeConcurrentState(base, AV.state, snapshot.state);
+        if (!recovered || typeof snapshot.revision !== 'number') return false;
+        AV.state = AV.normalizeServer(recovered, { isDemo: !!AV.api.me?.isDemo });
+        AV.api.revision = snapshot.revision;
+        AV._lastUploadedStateJSON = JSON.stringify(snapshot.state);
+        AV._lastUploadedUserId = savingUserId;
+        AV._stateConflictBlocked = false;
+      }
       const submittedStateJSON = JSON.stringify(AV.state);
       const res = await AV.apiFetch('/api/state', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ state: AV.state, baseRevision: AV.api.revision, ownerId: AV.currentUserId })
+        body: JSON.stringify({ state: AV.state, baseRevision: AV.api.revision, ownerId: savingUserId })
       });
+      if (!sameSession()) return false;
       if (res.status === 409) {
-        AV.api.dirty = false;
-        const latest = await AV.apiFetch('/api/state');
-        if (latest.ok) {
-          const payload = await latest.json();
-          if (payload.userId && Number(payload.userId) !== Number(AV.currentUserId)) {
-            AV.forceSessionReset('Sesja w tej karcie należy do innego konta. Odśwież stronę.');
+        // HTTP 409 is also used for immutable trade edits, session changes,
+        // and other business-rule violations. Only revision_conflict is a
+        // signal to rebase the local state. Retrying unrelated 409 responses
+        // is unsafe and misleading (it looks like a two-tab collision).
+        const rejection = await res.json().catch(() => ({}));
+        if (!sameSession()) return false;
+        if (rejection.error !== 'revision_conflict') {
+          if (rejection.error === 'session_changed') {
+            AV.forceSessionReset('Sesja zmieniła konto podczas zapisu.');
             return false;
           }
-          // Conflict caused by a stale revision (another tab / background
-          // sync): retry once with the fresh revision, keeping local changes.
-          // This makes a just-executed user action (e.g. closing a trade)
-          // survive a benign race instead of being silently reverted.
-          if (typeof payload.revision === 'number') {
-            AV.api.revision = payload.revision;
-            const retryStateJSON = JSON.stringify(AV.state);
-            const retry = await AV.apiFetch('/api/state', {
-              method: 'PUT',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ state: AV.state, baseRevision: AV.api.revision, ownerId: AV.currentUserId })
-            });
-            if (retry.ok) {
-              const retryPayload = await retry.json();
-              if (typeof retryPayload.revision === 'number') AV.api.revision = retryPayload.revision;
+          const reason = String(rejection.message || rejection.error || 'Serwer odrzucił zmianę');
+          AV.api.lastError = reason;
+          AV.api.saveError = reason;
+          AV.updateEnvBadge();
+          if (AV.toast) AV.toast('Nie zapisano danych: ' + reason, 7000);
+          return false;
+        }
+        AV.api.dirty = false;
+        const latest = await AV.apiFetch('/api/state');
+        if (!sameSession()) return false;
+        if (latest.status === 401) {
+          AV.forceSessionReset('Sesja wygasła. Zaloguj się ponownie.');
+          return false;
+        }
+        if (!latest.ok) throw new Error('state conflict read HTTP ' + latest.status);
+        const payload = await latest.json();
+        if (!sameSession()) return false;
+        if (payload.userId && Number(payload.userId) !== Number(savingUserId)) {
+          AV.forceSessionReset('Sesja w tej karcie należy do innego konta. Odśwież stronę.');
+          return false;
+        }
+        let base = null;
+        if (AV._lastUploadedUserId === AV.currentUserId && AV._lastUploadedStateJSON) {
+          try { base = JSON.parse(AV._lastUploadedStateJSON); } catch {}
+        }
+        const merged = base && payload.state && AV.mergeConcurrentState(base, AV.state, payload.state);
+        if (merged && typeof payload.revision === 'number') {
+          const localAtRetryJSON = JSON.stringify(AV.state);
+          const retryStateJSON = JSON.stringify(merged);
+          const retry = await AV.apiFetch('/api/state', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ state: merged, baseRevision: payload.revision, ownerId: savingUserId })
+          });
+          if (!sameSession()) return false;
+          if (retry.status === 401) {
+            AV.forceSessionReset('Sesja wygasła. Zaloguj się ponownie.');
+            return false;
+          }
+          if (retry.status === 409) {
+            const rejection = await retry.json().catch(() => ({}));
+            if (!sameSession()) return false;
+            if (rejection.error !== 'revision_conflict') {
+              const reason = String(rejection.message || rejection.error || 'Serwer odrzucił zmianę');
+              AV.api.lastError = reason;
+              AV.api.saveError = reason;
+              AV.updateEnvBadge();
+              if (AV.toast) AV.toast('Nie zapisano danych: ' + reason, 7000);
+              return false;
+            }
+          }
+          if (retry.ok) {
+            const retryPayload = await retry.json();
+            if (!sameSession()) return false;
+            if (retryPayload.userId && Number(retryPayload.userId) !== Number(savingUserId)) {
+              AV.forceSessionReset('Sesja zmieniła konto podczas zapisu.');
+              return false;
+            }
+            // The user can edit while a network request is in flight. Merge
+            // those edits too; never replace the in-memory draft silently.
+            const laterEdits = JSON.stringify(AV.state) !== localAtRetryJSON;
+            const effective = laterEdits
+              ? AV.mergeConcurrentState(JSON.parse(localAtRetryJSON), AV.state, merged)
+              : merged;
+            if (effective) {
               AV._lastUploadedStateJSON = retryStateJSON;
-              AV._lastUploadedUserId = AV.currentUserId;
+              AV._lastUploadedUserId = savingUserId;
+              AV._stateConflictBlocked = false;
+              AV.state = AV.normalizeServer(effective, { isDemo: !!AV.api.me?.isDemo });
+              AV.applyServerUser(AV.api.me);
+              AV.api.revision = retryPayload.revision;
+              AV.api.lastSavedAt = Date.now();
+              AV.api.lastError = null;
+              AV.api.saveError = null;
+              AV.updateEnvBadge();
+              const key = AV.stateKey();
+              if (key) AV.safeSet(key, JSON.stringify(AV.state));
+              if (AV.renderAll) AV.renderAll();
+              // A redundant late edit may already be included in the ACK.
+              // In that case the projected in-memory state is clean, not an
+              // unsaved draft. An actual pending late edit must not be reloaded.
+              const hasPendingLateEdit = laterEdits && JSON.stringify(effective) !== retryStateJSON;
+              AV._lastHydratedStateJSON = hasPendingLateEdit ? null : JSON.stringify(AV.state);
+              // If the late edit was already represented by the successful
+              // merged write, there is nothing left to autosave.
+              AV.api.dirty = hasPendingLateEdit;
               succeeded = true;
               return true;
             }
-          }
-          if (payload.state) {
-            AV.state = AV.normalizeServer(payload.state, { isDemo: !!AV.api.me?.isDemo });
-            AV.applyServerUser(AV.api.me);
-            AV.api.revision = payload.revision;
-            AV.saveNow();
-            if (AV.renderAll) AV.renderAll();
-            AV.toast('Dane zostały zmienione w innej karcie. Wczytano najnowszą wersję.', 4000);
+            // The retry already wrote the merged state. A further local edit
+            // conflicts with it: acknowledge the real write but block future
+            // automatic saves to preserve the unsaved in-memory draft.
+            AV._lastUploadedStateJSON = retryStateJSON;
+            AV._lastUploadedUserId = savingUserId;
+            AV.api.revision = retryPayload.revision;
+            AV.api.lastSavedAt = Date.now();
+            AV._stateConflictBlocked = true;
+            const pendingMessage = 'Poprzednią zmianę zapisano, lecz nowsza edycja koliduje z nią. '
+              + 'Dalsze zapisy wstrzymane. Pobierz ZIP z lokalnymi danymi przed odświeżeniem.';
+            AV.api.lastError = pendingMessage;
+            AV.api.saveError = pendingMessage;
+            AV.updateEnvBadge();
+            if (AV.toast) AV.toast(pendingMessage, 7500);
+            return false;
           }
         }
+        AV._stateConflictBlocked = true;
+        const message = 'Konflikt zmian w dwóch kartach. Nie nadpisano nowszych danych. '
+          + 'Zachowaj kopię lokalną przed odświeżeniem.';
+        AV.api.lastError = message;
+        AV.api.saveError = message;
+        AV.updateEnvBadge();
+        if (AV.toast) AV.toast(message, 7000);
         return false;
       }
       if (res.status === 401) {
@@ -869,7 +1114,8 @@
       }
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const payload = await res.json();
-      if (payload.userId && Number(payload.userId) !== Number(AV.currentUserId)) {
+      if (!sameSession()) return false;
+      if (payload.userId && Number(payload.userId) !== Number(savingUserId)) {
         AV.forceSessionReset('Sesja w tej karcie należy do innego konta. Odśwież stronę.');
         return false;
       }
@@ -878,11 +1124,14 @@
       AV.api.lastError = null;
       AV.api.saveError = null;
       AV._lastUploadedStateJSON = submittedStateJSON;
-      AV._lastUploadedUserId = AV.currentUserId;
+      AV._lastUploadedUserId = savingUserId;
+      AV._lastHydratedStateJSON = submittedStateJSON;
+      AV._stateConflictBlocked = false;
       AV.updateEnvBadge();
       succeeded = true;
       return true;
     } catch (err) {
+      if (!sameSession()) return false;
       AV.api.lastError = err.message;
       AV.api.saveError = err.message;
       console.warn('Nie udało się zapisać stanu na serwerze:', err.message);
@@ -893,20 +1142,21 @@
       }
       return false;
     } finally {
-      AV.api.pushing = false;
-      // Only reschedule when the last write actually landed. Rescheduling after
-      // a failed/conflicted PUT starts another PUT with the same stale revision,
-      // producing an endless 409 loop that can overwrite a just-closed trade.
-      if (succeeded && AV.api.dirty) {
-        AV.api.dirty = false;
-        clearTimeout(AV._pushTimer);
-        AV._pushTimer = setTimeout(() => AV.pushStateImmediate(), 250);
+      // A newer login or bootstrap owns its own write lifecycle.
+      if (AV._saveRequestToken === requestToken) {
+        AV._saveRequestToken = null;
+        AV.api.pushing = false;
+        if (succeeded && AV.api.dirty) {
+          AV.api.dirty = false;
+          clearTimeout(AV._pushTimer);
+          AV._pushTimer = setTimeout(() => AV.pushStateImmediate(), 250);
+        }
       }
     }
   };
 
   AV.flushState = () => {
-    if (!AV.api.online || !AV.api.authenticated || !AV.api.ready || !AV.currentUserId) return;
+    if (AV._stateConflictBlocked || !AV.api.online || !AV.api.authenticated || !AV.api.ready || !AV.currentUserId) return;
     try {
       // A hidden/pagehide pair previously sent the full state even after a
       // confirmed autosave, wasting PHP workers, DB parsing and rate-limit
@@ -989,19 +1239,38 @@
   };
 
   AV.reloadStateFromServer = async () => {
-    if (!AV.api.online || !AV.api.authenticated || !AV.currentUserId) return false;
+    if (!AV.api.online || !AV.api.authenticated || !AV.currentUserId || AV._stateConflictBlocked) return false;
+    const userId = AV.currentUserId;
+    const generation = AV._sessionGeneration;
+    const localAtStartJSON = JSON.stringify(AV.state);
+    const revisionAtStart = AV.api.revision;
+    // A draft already edited before this GET must not be discarded. The raw
+    // server ACK is not directly comparable because identity/integration data
+    // is hydrated client-side after each authenticated bootstrap.
+    if (AV._lastHydratedStateJSON === null
+      || localAtStartJSON !== AV._lastHydratedStateJSON) return false;
+    const stillCurrent = () => AV.currentUserId === userId
+      && AV._sessionGeneration === generation && AV.api.authenticated;
     const res = await AV.apiFetch('/api/state');
-    if (!res.ok) return false;
+    if (!stillCurrent() || !res.ok) return false;
     const payload = await res.json();
-    if (payload.userId && Number(payload.userId) !== Number(AV.currentUserId)) {
+    if (!stillCurrent()) return false;
+    if (payload.userId && Number(payload.userId) !== Number(userId)) {
       AV.forceSessionReset('Sesja w tej karcie należy do innego konta. Odśwież stronę.');
       return false;
     }
     if (!payload.state) return false;
+    // Even the same user may edit the draft while this GET is pending.
+    // Never overwrite those edits with a stale network response.
+    if (AV.api.revision !== revisionAtStart
+      || JSON.stringify(AV.state) !== localAtStartJSON) return false;
     AV.state = AV.normalizeServer(payload.state, { isDemo: !!AV.api.me?.isDemo });
     AV.api.revision = payload.revision || 1;
+    AV._lastUploadedStateJSON = JSON.stringify(payload.state);
+    AV._lastUploadedUserId = userId;
+    AV._lastHydratedStateJSON = JSON.stringify(AV.state);
     const key = AV.stateKey();
-    if (key) { try { AV.safeSet(key, JSON.stringify(AV.state)); } catch {} }
+    if (key) AV.safeSet(key, JSON.stringify(AV.state));
     if (AV.renderAll) AV.renderAll();
     return true;
   };
