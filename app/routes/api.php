@@ -272,7 +272,7 @@ function av_handle_api(Config $config, Db $db, Auth $auth, ?array $user, string 
             if (!is_array($state)) {
                 $state = null;
             }
-            if ($state !== null) {
+            if ($state !== null && Encoding::jsonMayNeedRepair((string) $row['state'])) {
                 $repaired = Encoding::repairValue($state);
                 if ($repaired !== $state) {
                     $json = json_encode($repaired, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
