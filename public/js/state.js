@@ -878,9 +878,9 @@
             const effective = laterEdits
               ? AV.mergeConcurrentState(JSON.parse(localAtRetryJSON), AV.state, merged)
               : merged;
-            AV._lastUploadedStateJSON = retryStateJSON;
-            AV._lastUploadedUserId = AV.currentUserId;
             if (effective) {
+              AV._lastUploadedStateJSON = retryStateJSON;
+              AV._lastUploadedUserId = AV.currentUserId;
               AV.state = AV.normalizeServer(effective, { isDemo: !!AV.api.me?.isDemo });
               AV.applyServerUser(AV.api.me);
               AV.api.revision = retryPayload.revision;
