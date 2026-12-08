@@ -355,7 +355,9 @@
     const key = AV.stateKey();
     if (key) {
       try {
-        AV.safeSet(key, JSON.stringify(AV.state));
+        if (!AV.safeSet(key, JSON.stringify(AV.state))) {
+          throw new Error('localStorage write failed');
+        }
       } catch (e) {
         console.warn('localStorage pełny — nie zapisano stanu.', e);
         if (!AV.api.online) AV.toast('Pamięć przeglądarki pełna. Usuń stare screeny, żeby zapisać zmiany.', 5000);
