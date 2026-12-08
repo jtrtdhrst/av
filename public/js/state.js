@@ -17,6 +17,9 @@
   // conservative three-way conflict resolution; never for access decisions.
   AV._lastUploadedStateJSON = null;
   AV._lastUploadedUserId = null;
+  // The post-hydration local snapshot differs from raw server JSON because
+  // server-authorized identity and connection status are projected into UI state.
+  AV._lastHydratedStateJSON = null;
   AV._sessionGeneration = 0;
   AV._saveRequestToken = null;
   AV._stateConflictBlocked = false;
@@ -528,6 +531,7 @@
     AV._sessionGeneration++;
     AV._saveRequestToken = null;
     AV._stateConflictBlocked = false;
+    AV._lastHydratedStateJSON = null;
     AV.api.pushing = false;
     AV.api.dirty = false;
     AV.api.authenticated = false;
@@ -551,6 +555,7 @@
   AV.bootstrap = async () => {
     // Authentication can switch during the lifetime of a page.
     AV._sessionGeneration++;
+    AV._lastHydratedStateJSON = null;
     AV._saveRequestToken = null;
     AV._stateConflictBlocked = false;
     AV.api.pushing = false;
@@ -645,6 +650,8 @@
       await AV.loadEvents();
       await AV.loadMacroEvents();
       await AV.loadWearables();
+      // A clean local baseline is set only after every startup projection.
+      AV._lastHydratedStateJSON = JSON.stringify(AV.state);
       AV.api.ready = true;
       if (!hadState || taxMigrated || AV.state.subscription.expired !== !!me.user?.subscription?.expired) {
         await AV.pushStateImmediate();
@@ -1058,6 +1065,7 @@
               const key = AV.stateKey();
               if (key) AV.safeSet(key, JSON.stringify(AV.state));
               if (AV.renderAll) AV.renderAll();
+              AV._lastHydratedStateJSON = laterEdits ? retryStateJSON : JSON.stringify(AV.state);
               if (laterEdits && JSON.stringify(effective) !== retryStateJSON) AV.api.dirty = true;
               succeeded = true;
               return true;
@@ -1111,6 +1119,7 @@
       AV.api.saveError = null;
       AV._lastUploadedStateJSON = submittedStateJSON;
       AV._lastUploadedUserId = savingUserId;
+      AV._lastHydratedStateJSON = submittedStateJSON;
       AV._stateConflictBlocked = false;
       AV.updateEnvBadge();
       succeeded = true;
@@ -1229,6 +1238,11 @@
     const generation = AV._sessionGeneration;
     const localAtStartJSON = JSON.stringify(AV.state);
     const revisionAtStart = AV.api.revision;
+    // A draft already edited before this GET must not be discarded. The raw
+    // server ACK is not directly comparable because identity/integration data
+    // is hydrated client-side after each authenticated bootstrap.
+    if (AV._lastHydratedStateJSON === null
+      || localAtStartJSON !== AV._lastHydratedStateJSON) return false;
     const stillCurrent = () => AV.currentUserId === userId
       && AV._sessionGeneration === generation && AV.api.authenticated;
     const res = await AV.apiFetch('/api/state');
@@ -1248,6 +1262,7 @@
     AV.api.revision = payload.revision || 1;
     AV._lastUploadedStateJSON = JSON.stringify(payload.state);
     AV._lastUploadedUserId = userId;
+    AV._lastHydratedStateJSON = JSON.stringify(AV.state);
     const key = AV.stateKey();
     if (key) AV.safeSet(key, JSON.stringify(AV.state));
     if (AV.renderAll) AV.renderAll();
