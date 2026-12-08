@@ -307,6 +307,122 @@
         "tradingDays": 2,
         "status": "active"
       }
+    },
+    {
+      "name": "later-today-gain-must-not-pass",
+      "challenge": {
+        "id": "ci-later-today-gain-must-not-pass",
+        "name": "later-today-gain-must-not-pass",
+        "account": "WEEX",
+        "currency": "USD",
+        "accountSize": 10000,
+        "startBalance": 10000,
+        "targetPct": 10,
+        "dailyLossPct": 5,
+        "maxLossPct": 10,
+        "drawdownType": "static",
+        "dailyBasis": "initial",
+        "minDays": 0,
+        "startDate": "2026-11-01",
+        "endDate": "2026-11-30"
+      },
+      "trades": [
+        {
+          "id": "future-same-day",
+          "date": "2026-11-12T20:00:00+01:00",
+          "result": 1000,
+          "account": "WEEX"
+        }
+      ],
+      "expect": {
+        "balance": 10000,
+        "profitAmount": 0,
+        "n": 0,
+        "tradingDays": 0,
+        "status": "active"
+      }
+    },
+    {
+      "name": "reverse-ordered-same-day-breach",
+      "challenge": {
+        "id": "ci-reverse-ordered-same-day-breach",
+        "name": "reverse-ordered-same-day-breach",
+        "account": "WEEX",
+        "currency": "USD",
+        "accountSize": 10000,
+        "startBalance": 10000,
+        "targetPct": 10,
+        "dailyLossPct": 5,
+        "maxLossPct": 10,
+        "drawdownType": "static",
+        "dailyBasis": "initial",
+        "minDays": 0,
+        "startDate": "2026-11-01",
+        "endDate": "2026-11-30"
+      },
+      "trades": [
+        {
+          "id": "gain-first-input",
+          "date": "2026-11-12T10:00:00+01:00",
+          "result": 600,
+          "account": "WEEX"
+        },
+        {
+          "id": "loss-second-input",
+          "date": "2026-11-12T08:00:00+01:00",
+          "result": -500,
+          "account": "WEEX"
+        }
+      ],
+      "expect": {
+        "balance": 10100,
+        "todayPnl": 100,
+        "dailyLossAmount": 500,
+        "dailyUsedPct": 100,
+        "n": 2,
+        "status": "failed"
+      }
+    },
+    {
+      "name": "partial-leg-before-future-close",
+      "challenge": {
+        "id": "ci-partial-leg-before-future-close",
+        "name": "partial-leg-before-future-close",
+        "account": "WEEX",
+        "currency": "USD",
+        "accountSize": 10000,
+        "startBalance": 10000,
+        "targetPct": 10,
+        "dailyLossPct": 5,
+        "maxLossPct": 10,
+        "drawdownType": "static",
+        "dailyBasis": "initial",
+        "minDays": 0,
+        "startDate": "2026-11-01",
+        "endDate": "2026-11-30"
+      },
+      "trades": [
+        {
+          "id": "partial-future",
+          "date": "2026-11-11T08:00:00+01:00",
+          "closedAt": "2026-11-12T20:00:00+01:00",
+          "result": 100,
+          "partials": [
+            {
+              "at": "2026-11-12T08:00:00+01:00",
+              "result": -500
+            }
+          ],
+          "account": "WEEX"
+        }
+      ],
+      "expect": {
+        "balance": 9500,
+        "todayPnl": -500,
+        "dailyLossAmount": 500,
+        "n": 1,
+        "status": "failed"
+      }
     }
   ]
 }
