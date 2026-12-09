@@ -721,6 +721,93 @@ try {
       && brokerDefaults.demoPreserved && brokerDefaults.defaultSelect === 'Inne'
       && brokerDefaults.canRemovePrimary, JSON.stringify(brokerDefaults));
 
+  // Real authenticated non-demo lifecycle on a disposable, separate CI identity.
+  if (process.env.GITHUB_ACTIONS === 'true' && /^http:\/\/(127\.0\.0\.1|localhost)(:|\/)/.test(BASE)) {
+    const brokerContext = await browser.newContext({ baseURL: BASE, serviceWorkers: 'block' });
+    const brokerPage = await brokerContext.newPage();
+    let brokerUserId;
+    let entitlementBackup;
+    const fixture = (script, payload) => execFileSync('php', [path.join(ROOT, script), String(brokerUserId)], {
+      env: { ...process.env, ALPHA_VAULT_CONFIG: process.env.ALPHA_VAULT_CONFIG || 'tests/config.test.json' },
+      input: JSON.stringify(payload), encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe']
+    }).trim();
+    const readBrokerState = async () => {
+      const response = await brokerContext.request.get('/api/state');
+      assert.equal(response.status(), 200);
+      const data = await response.json();
+      assert.equal(data.userId, brokerUserId);
+      return data;
+    };
+    try {
+      const login = await brokerContext.request.post('/auth/demo', {
+        headers: { Origin: new URL(BASE).origin }, data: { remember: true }
+      });
+      assert.equal(login.status(), 200);
+      brokerUserId = (await login.json()).user.id;
+      const mainUserId = await page.evaluate(() => AV.currentUserId);
+      assert.notEqual(brokerUserId, mainUserId);
+      entitlementBackup = JSON.parse(fixture('academy-entitlement-fixture.php', { action: 'backup' }));
+      assert.equal(entitlementBackup.is_demo, 1);
+      fixture('academy-entitlement-fixture.php', { action: 'set', scenario: 'academy_only' });
+      const meResponse = await brokerContext.request.get('/api/me');
+      assert.equal(meResponse.status(), 200);
+      assert.equal((await meResponse.json()).user.isDemo, false);
+      assert.equal((await readBrokerState()).state, null);
+      await brokerPage.goto('/', { waitUntil: 'load' });
+      await brokerPage.waitForFunction(() => window.AV?.ready && AV.api.authenticated && AV.api.ready);
+      const newState = await readBrokerState();
+      assert.equal(newState.state.accounts[0].exchange, 'Inne');
+      assert.equal(newState.state.trades.length, 0);
+
+      const legacyState = structuredClone(newState.state);
+      legacyState.accounts[0].exchange = 'WEEX';
+      fixture('restore-api-fixture.php', { state: legacyState });
+      const legacy = await readBrokerState();
+      assert.equal(legacy.state.accounts[0].exchange, 'WEEX');
+      await brokerPage.reload({ waitUntil: 'load' });
+      await brokerPage.waitForFunction(() => window.AV?.ready && AV.api.authenticated && AV.api.ready);
+      const migrated = await readBrokerState();
+      assert.equal(migrated.state.accounts[0].exchange, 'Inne', 'legacy broker correction must persist on login');
+      assert.ok(migrated.revision > legacy.revision);
+      await brokerPage.reload({ waitUntil: 'load' });
+      await brokerPage.waitForFunction(() => window.AV?.ready && AV.api.authenticated && AV.api.ready);
+      const stable = await readBrokerState();
+      assert.equal(stable.state.accounts[0].exchange, 'Inne');
+      assert.equal(stable.revision, migrated.revision, 'migration must be idempotent on reload');
+
+      await brokerPage.click('.navg button[data-v="ust"]');
+      await brokerPage.selectOption('[data-acc-exchange="acc1"]', 'WEEX');
+      await brokerPage.waitForFunction(async () => {
+        const response = await fetch('/api/state', { cache: 'no-store' });
+        if (!response.ok) return false;
+        const data = await response.json();
+        return data.state?.accounts?.[0]?.exchange === 'WEEX' && data.state.accounts[0].brokerExplicit === true;
+      }, null, { timeout: 15000 });
+      await brokerPage.reload({ waitUntil: 'load' });
+      await brokerPage.waitForFunction(() => window.AV?.ready && AV.api.authenticated && AV.api.ready);
+      assert.equal((await readBrokerState()).state.accounts[0].exchange, 'WEEX', 'explicit selection must survive reload');
+      await brokerPage.click('.navg button[data-v="ust"]');
+      await brokerPage.click('[data-acc-del="acc1"]');
+      await brokerPage.waitForSelector('#gModal.on');
+      await brokerPage.click('#gConfirmOk');
+      await brokerPage.waitForFunction(async () => {
+        const response = await fetch('/api/state', { cache: 'no-store' });
+        if (!response.ok) return false;
+        const data = await response.json();
+        return data.state?.accounts?.length === 0;
+      }, null, { timeout: 15000 });
+      await brokerPage.reload({ waitUntil: 'load' });
+      await brokerPage.waitForFunction(() => window.AV?.ready && AV.api.authenticated && AV.api.ready);
+      assert.deepEqual((await readBrokerState()).state.accounts, [], 'deleted final account must not reappear');
+      assert.equal(await brokerPage.evaluate(() => AV.state.accounts.length), 0);
+      assert.equal(await page.evaluate(() => AV.currentUserId), mainUserId);
+      log('accounts E2E: new non-demo, legacy migration persisted, reload idempotency, explicit WEEX, final account deletion and isolation', true);
+    } finally {
+      await brokerContext.close();
+      if (brokerUserId && entitlementBackup) fixture('academy-entitlement-fixture.php', { action: 'restore', backup: entitlementBackup });
+    }
+  }
+
   // Mentor AI: integracje MCP
   await page.click('.navg button[data-v="mentor"]');
   await page.waitForSelector('.mcp-endpoint-card');
