@@ -686,12 +686,21 @@
           // A CAS race during startup is not a user draft: fetch the latest
           // authoritative state, including new trades and explicit selections.
           // Re-evaluate the migration against that state before one retry.
-          if (await AV.reloadStateFromServer({ render: false })) {
-            const rawAccounts = JSON.parse(AV._lastUploadedStateJSON || '{}').accounts || [];
-            const stillNeedsRepair = rawAccounts.some(before => before?.exchange === 'WEEX'
+          const reloadBrokerState = async () => {
+            if (!await AV.reloadStateFromServer({ render: false })) return false;
+            AV.applyServerUser(me.user);
+            await AV.loadConnections();
+            AV._lastHydratedStateJSON = JSON.stringify(AV.state);
+            const key = AV.stateKey();
+            if (key) AV.safeSet(key, AV._lastHydratedStateJSON);
+            return true;
+          };
+          if (await reloadBrokerState()) {
+            const rawAccounts = JSON.parse(AV._lastUploadedStateJSON || '{}').accounts;
+            const stillNeedsRepair = Array.isArray(rawAccounts) && rawAccounts.some(before => before?.exchange === 'WEEX'
               && AV.state.accounts.some(after => after?.id === before.id && after.exchange === 'Inne'));
             if (stillNeedsRepair && !await AV.pushStateImmediate({ skipRebase: true }) && AV.api.authenticated && !AV.api.saveError) {
-              await AV.reloadStateFromServer({ render: false });
+              await reloadBrokerState();
             }
           }
         }
