@@ -358,7 +358,18 @@
     for (const account of s.accounts || []) {
       if (hadWeexConnection || !account || account.id !== 'acc1' || account.name !== 'Konto główne' || account.exchange !== 'WEEX' || account.brokerExplicit === true) continue;
       const referencesAccount = (row) => row && (row.account === account.name || row.account === account.id || row.accountId === account.id);
-      if (Number(account.start) === 0 && Number(account.balance) === 0 && !account.goal &&
+      // Only the exact historical generated shape is eligible. A modified
+      // account (even one with no trades) must be left for manual correction.
+      const untouchedKeys = ['id', 'name', 'exchange', 'type', 'currency', 'start', 'date', 'lev', 'goal', 'balance', 'include', 'primary'];
+      const untouched = Object.keys(account).length === untouchedKeys.length
+        && untouchedKeys.every(key => Object.hasOwn(account, key))
+        && account.type === 'Futures' && account.currency === 'USDT'
+        && account.lev === '10×' && account.goal === ''
+        && account.include === true && account.primary === true
+        && account.start === 0 && account.balance === 0
+        && typeof account.date === 'string' && /^\d{2}\.\d{2}\.\d{4}$/.test(account.date)
+        && s.calc?.accountId !== account.id;
+      if (untouched &&
           !(s.trades || []).some(referencesAccount) && !(s.flows || []).some(referencesAccount) &&
           !(s.trash || []).some(row => referencesAccount(row) || referencesAccount(row?.record)) &&
           !(s.prop?.challenges || []).some(referencesAccount)) {
@@ -670,7 +681,20 @@
       AV._lastHydratedStateJSON = JSON.stringify(AV.state);
       AV.api.ready = true;
       if (!hadState || taxMigrated || brokerMigrated || AV.state.subscription.expired !== !!me.user?.subscription?.expired) {
-        await AV.pushStateImmediate();
+        const saved = await AV.pushStateImmediate({ skipRebase: brokerMigrated });
+        if (brokerMigrated && !saved && AV.api.authenticated && !AV.api.saveError) {
+          // A CAS race during startup is not a user draft: fetch the latest
+          // authoritative state, including new trades and explicit selections.
+          // Re-evaluate the migration against that state before one retry.
+          if (await AV.reloadStateFromServer({ render: false })) {
+            const rawAccounts = JSON.parse(AV._lastUploadedStateJSON || '{}').accounts || [];
+            const stillNeedsRepair = rawAccounts.some(before => before?.exchange === 'WEEX'
+              && AV.state.accounts.some(after => after?.id === before.id && after.exchange === 'Inne'));
+            if (stillNeedsRepair && !await AV.pushStateImmediate({ skipRebase: true }) && AV.api.authenticated && !AV.api.saveError) {
+              await AV.reloadStateFromServer({ render: false });
+            }
+          }
+        }
       }
       return { authenticated: true, me };
     } catch (err) {
@@ -939,7 +963,7 @@
       : null;
   };
 
-  AV.pushStateImmediate = async () => {
+  AV.pushStateImmediate = async ({ skipRebase = false } = {}) => {
     if (!AV.api.online || !AV.api.authenticated || !AV.api.ready || !AV.state) return false;
     clearTimeout(AV._pushTimer);
     if (AV.api.pushing) { AV.api.dirty = true; return false; }
@@ -1010,6 +1034,9 @@
           if (AV.toast) AV.toast('Nie zapisano danych: ' + reason, 7000);
           return false;
         }
+        // A startup-only legacy correction must be reconsidered against the
+        // latest account and its references, not merged into a concurrent edit.
+        if (skipRebase) return false;
         AV.api.dirty = false;
         const latest = await AV.apiFetch('/api/state');
         if (!sameSession()) return false;
@@ -1254,7 +1281,7 @@
     }
   };
 
-  AV.reloadStateFromServer = async () => {
+  AV.reloadStateFromServer = async ({ render = true } = {}) => {
     if (!AV.api.online || !AV.api.authenticated || !AV.currentUserId || AV._stateConflictBlocked) return false;
     const userId = AV.currentUserId;
     const generation = AV._sessionGeneration;
@@ -1287,7 +1314,7 @@
     AV._lastHydratedStateJSON = JSON.stringify(AV.state);
     const key = AV.stateKey();
     if (key) AV.safeSet(key, JSON.stringify(AV.state));
-    if (AV.renderAll) AV.renderAll();
+    if (render && AV.renderAll) AV.renderAll();
     return true;
   };
 
