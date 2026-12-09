@@ -2507,6 +2507,23 @@ try {
     createdAccount.count === accountsBefore.count + 1 && createdAccount.balance === 1000 && createdAccount.start === 1000 && createdAccount.row,
     JSON.stringify(createdAccount));
 
+  // Correcting broker metadata does not require deleting the account.
+  await page.selectOption(`[data-acc-exchange="${createdAccount.id}"]`, 'BingX');
+  await page.waitForFunction(async (id) => {
+    const response = await fetch('/api/state', { cache: 'no-store' });
+    if (!response.ok) return false;
+    const data = await response.json();
+    return (data.state?.accounts || []).some(row => row.id === id && row.exchange === 'BingX');
+  }, createdAccount.id, { timeout: 15000 });
+  await page.selectOption(`[data-acc-exchange="${createdAccount.id}"]`, 'Inne');
+  await page.waitForFunction(async (id) => {
+    const response = await fetch('/api/state', { cache: 'no-store' });
+    if (!response.ok) return false;
+    const data = await response.json();
+    return (data.state?.accounts || []).some(row => row.id === id && row.exchange === 'Inne');
+  }, createdAccount.id, { timeout: 15000 });
+  log('konto: zmiana i odpięcie etykiety giełdy zapisane w API', true);
+
   await page.click('#addFlow');
   await page.waitForSelector('#flAcc', { timeout: 10000 });
   await page.selectOption('#flAcc', newAccountName);
@@ -2540,6 +2557,17 @@ try {
     const account = AV.state.accounts.find((row) => row.name === name);
     return Number(account?.balance) === 1000 && !AV.state.flows.some((row) => row.account === name);
   }, newAccountName, { timeout: 10000 });
+  // Exercise the previously forbidden primary-account deletion on a synthetic fixture.
+  await page.evaluate((id) => {
+    AV.state.accounts.forEach(row => { row.primary = row.id === id; });
+    AV.renderAccounts(); AV.saveNow();
+  }, createdAccount.id);
+  await page.waitForFunction(async (id) => {
+    const response = await fetch('/api/state', { cache: 'no-store' });
+    if (!response.ok) return false;
+    const data = await response.json();
+    return (data.state?.accounts || []).some(row => row.id === id && row.primary);
+  }, createdAccount.id, { timeout: 15000 });
   await page.evaluate((id) => document.querySelector(`[data-acc-del="${id}"]`)?.click(), createdAccount.id);
   await page.waitForSelector('#gModal.on', { timeout: 10000 });
   await page.click('#gConfirmOk');
@@ -2548,7 +2576,8 @@ try {
     const response = await fetch('/api/state', { cache: 'no-store' });
     if (!response.ok) return false;
     const data = await response.json();
-    return !(data.state?.accounts || []).some((row) => row.id === id);
+    const accounts = data.state?.accounts || [];
+    return !accounts.some((row) => row.id === id) && accounts.filter(row => row.primary).length === 1;
   }, createdAccount.id, { timeout: 15000 });
   const accountCleanup = await page.evaluate(({ count, id, name }) => ({
     count: AV.state.accounts.length,
