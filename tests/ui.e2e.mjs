@@ -685,6 +685,12 @@ try {
     const historical = structuredClone(legacy);
     historical.trades = [{ id: 'legacy-real-trade', account: 'Konto główne', source: 'WEEX' }];
     const preserved = AV.normalizeServer(historical);
+    const explicit = structuredClone(legacy);
+    explicit.accounts[0].brokerExplicit = true;
+    const trash = structuredClone(legacy);
+    trash.trash = [{ kind: 'trade', record: { account: 'Konto główne', source: 'WEEX' } }];
+    const prop = structuredClone(legacy);
+    prop.prop.challenges = [{ id: 'legacy-prop', account: 'Konto główne' }];
     const demo = AV.normalizeServer(AV.buildDemo(), { isDemo: true });
     const oldState = AV.state;
     AV.state = fresh;
@@ -697,6 +703,11 @@ try {
       legacy: empty.accounts[0].exchange,
       historical: preserved.accounts[0].exchange,
       source: preserved.trades[0].source,
+      explicit: AV.normalizeServer(explicit).accounts[0].exchange,
+      trash: AV.normalizeServer(trash).accounts[0].exchange,
+      prop: AV.normalizeServer(prop).accounts[0].exchange,
+      removed: AV.normalizeServer({ ...fresh, accounts: [] }).accounts.length,
+      idempotent: JSON.stringify(AV.normalizeServer(empty)) === JSON.stringify(empty),
       demoPreserved: demo.accounts.some(a => a.exchange === 'WEEX'),
       defaultSelect: document.querySelector('#accExchange')?.options[0]?.value,
       canRemovePrimary
@@ -705,6 +716,8 @@ try {
   log('accounts: no phantom WEEX; historical attribution preserved; primary removable',
     brokerDefaults.fresh === 'Inne' && brokerDefaults.legacy === 'Inne'
       && brokerDefaults.historical === 'WEEX' && brokerDefaults.source === 'WEEX'
+      && brokerDefaults.explicit === 'WEEX' && brokerDefaults.trash === 'WEEX'
+      && brokerDefaults.prop === 'WEEX' && brokerDefaults.removed === 0 && brokerDefaults.idempotent
       && brokerDefaults.demoPreserved && brokerDefaults.defaultSelect === 'Inne'
       && brokerDefaults.canRemovePrimary, JSON.stringify(brokerDefaults));
 
