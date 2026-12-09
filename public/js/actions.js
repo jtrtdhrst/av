@@ -2722,10 +2722,20 @@
       });
       AV.saveNow(); $('#accForm').style.display = 'none';
       ['#accName', '#accStart', '#accDate', '#accLev', '#accGoal', '#accContractSize'].forEach((x) => $(x).value = '');
-      AV.setVal('#accSizeUnit', 'units'); AV.show('#accContractWrap', false);
+      AV.setVal('#accSizeUnit', 'units'); AV.setVal('#accExchange', 'Inne'); AV.show('#accContractWrap', false);
       AV.renderAccounts(); AV.renderSettings(); AV.renderDashboard(); AV.renderCalcPortfolios(); AV.toast('Konto dodane');
     });
     $('#accBody')?.addEventListener('change', (e) => {
+      const exchangeEl = e.target.closest('[data-acc-exchange]');
+      if (exchangeEl) {
+        const account = AV.state.accounts.find((row) => row.id === exchangeEl.dataset.accExchange);
+        if (!account || !exchangeEl.value) return;
+        account.exchange = exchangeEl.value;
+        // A broker label is account metadata, never a rewrite of trade source.
+        AV.saveNow(); AV.renderAccounts(); AV.renderSettings(); AV.renderDashboard();
+        AV.toast('Giełda konta zapisana');
+        return;
+      }
       const startEl = e.target.closest('[data-acc-start]');
       const balEl = e.target.closest('[data-acc-balance]');
       const unitEl = e.target.closest('[data-acc-unit]');
