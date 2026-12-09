@@ -796,6 +796,21 @@ try {
       assert.equal(stable.state.accounts[0].exchange, 'Inne');
       assert.equal(stable.revision, migrated.revision, 'migration must be idempotent on reload');
 
+      // Reproduce a cached legacy account with an authorized but unavailable
+      // state endpoint. Never seed demo data into a real user's offline view.
+      await brokerPage.evaluate(state => {
+        AV.safeSet(AV.stateKey(), JSON.stringify(state));
+      }, legacyState);
+      await brokerPage.route('**/api/state', route => route.abort('failed'));
+      await brokerPage.reload({ waitUntil: 'load' });
+      await brokerPage.waitForFunction(() => window.AV?.ready && AV.api.authenticated && !AV.api.online);
+      assert.equal(await brokerPage.evaluate(() => AV.state.accounts[0].exchange), 'Inne');
+      assert.equal(await brokerPage.evaluate(() => AV.state.trades.length), 0);
+      await brokerPage.unroute('**/api/state');
+      assert.equal((await readBrokerState()).state.accounts[0].exchange, 'Inne');
+      await brokerPage.reload({ waitUntil: 'load' });
+      await brokerPage.waitForFunction(() => window.AV?.ready && AV.api.authenticated && AV.api.online);
+
       await brokerPage.click('.navg button[data-v="ust"]');
       await brokerPage.selectOption('[data-acc-exchange="acc1"]', 'WEEX');
       await brokerPage.waitForFunction(async () => {
