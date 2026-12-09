@@ -355,8 +355,9 @@
     if (c) { delete c.weex; }
     // Legacy empty accounts were generated with WEEX without user consent.
     // Preserve accounts with financial activity and all historical trade attribution.
-    for (const account of s.accounts || []) {
-      if (hadWeexConnection || !account || account.id !== 'acc1' || account.name !== 'Konto główne' || account.exchange !== 'WEEX' || account.brokerExplicit === true) continue;
+    // Normalization must not mutate the raw server snapshot used by CAS.
+    s.accounts = (s.accounts || []).map(account => {
+      if (hadWeexConnection || !account || account.id !== 'acc1' || account.name !== 'Konto główne' || account.exchange !== 'WEEX' || account.brokerExplicit === true) return account;
       const referencesAccount = (row) => row && (row.account === account.name || row.account === account.id || row.accountId === account.id);
       // Only the exact historical generated shape is eligible. A modified
       // account (even one with no trades) must be left for manual correction.
@@ -373,9 +374,10 @@
           !(s.trades || []).some(referencesAccount) && !(s.flows || []).some(referencesAccount) &&
           !(s.trash || []).some(row => referencesAccount(row) || referencesAccount(row?.record)) &&
           !(s.prop?.challenges || []).some(referencesAccount)) {
-        account.exchange = 'Inne';
+        return { ...account, exchange: 'Inne' };
       }
-    }
+      return account;
+    });
     if (s.subscription && s.subscription.until === '2026-12-03') s.subscription.until = null;
     return s;
   };
