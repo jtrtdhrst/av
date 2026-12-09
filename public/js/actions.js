@@ -2718,7 +2718,7 @@
         id: AV.uid('acc'), name, exchange: $('#accExchange').value, type: $('#accType').value,
         currency: $('#accCurrency').value, start, sizeUnit, contractSize: sizeUnit === 'lots' ? contractSize : null,
         date: $('#accDate').value.trim() || AV.dateLabel(new Date()),
-        lev: $('#accLev').value.trim() || '1×', goal: $('#accGoal').value.trim(), balance: start, include: true, primary: false
+        lev: $('#accLev').value.trim() || '1×', goal: $('#accGoal').value.trim(), balance: start, include: true, primary: AV.state.accounts.length === 0
       });
       AV.saveNow(); $('#accForm').style.display = 'none';
       ['#accName', '#accStart', '#accDate', '#accLev', '#accGoal', '#accContractSize'].forEach((x) => $(x).value = '');
@@ -2771,6 +2771,7 @@
         AV.confirm({ title: 'Usunąć konto?', text: 'Transakcje przypisane do tego konta zostaną w dzienniku, ale przestaną wchodzić do statystyk.', confirmLabel: 'Usuń', danger: true, onConfirm: () => {
           const deletedId = del.dataset.accDel;
           AV.state.accounts = AV.state.accounts.filter((a) => a.id !== deletedId);
+          if (AV.state.accounts.length && !AV.state.accounts.some((a) => a.primary)) AV.state.accounts[0].primary = true;
           AV.syncCalcAccountBalance(deletedId);
           AV.saveNow(); AV.renderAll(); AV.toast('Konto usunięte');
         } });
