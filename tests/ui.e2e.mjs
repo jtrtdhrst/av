@@ -687,6 +687,9 @@ try {
     const preserved = AV.normalizeServer(historical);
     const explicit = structuredClone(legacy);
     explicit.accounts[0].brokerExplicit = true;
+    const customized = structuredClone(legacy);
+    customized.accounts[0].sizeUnit = 'lots';
+    customized.accounts[0].contractSize = 100;
     const trash = structuredClone(legacy);
     trash.trash = [{ kind: 'trade', record: { account: 'Konto główne', source: 'WEEX' } }];
     const prop = structuredClone(legacy);
@@ -704,6 +707,7 @@ try {
       historical: preserved.accounts[0].exchange,
       source: preserved.trades[0].source,
       explicit: AV.normalizeServer(explicit).accounts[0].exchange,
+      customized: AV.normalizeServer(customized).accounts[0].exchange,
       trash: AV.normalizeServer(trash).accounts[0].exchange,
       prop: AV.normalizeServer(prop).accounts[0].exchange,
       removed: AV.normalizeServer({ ...fresh, accounts: [] }).accounts.length,
@@ -716,7 +720,7 @@ try {
   log('accounts: no phantom WEEX; historical attribution preserved; primary removable',
     brokerDefaults.fresh === 'Inne' && brokerDefaults.legacy === 'Inne'
       && brokerDefaults.historical === 'WEEX' && brokerDefaults.source === 'WEEX'
-      && brokerDefaults.explicit === 'WEEX' && brokerDefaults.trash === 'WEEX'
+      && brokerDefaults.explicit === 'WEEX' && brokerDefaults.customized === 'WEEX' && brokerDefaults.trash === 'WEEX'
       && brokerDefaults.prop === 'WEEX' && brokerDefaults.removed === 0 && brokerDefaults.idempotent
       && brokerDefaults.demoPreserved && brokerDefaults.defaultSelect === 'Inne'
       && brokerDefaults.canRemovePrimary, JSON.stringify(brokerDefaults));
@@ -764,9 +768,26 @@ try {
       fixture('restore-api-fixture.php', { state: legacyState });
       const legacy = await readBrokerState();
       assert.equal(legacy.state.accounts[0].exchange, 'WEEX');
+      let raced = false;
+      await brokerPage.route('**/api/state', async route => {
+        if (!raced && route.request().method() === 'PUT') {
+          raced = true;
+          const concurrent = await readBrokerState();
+          concurrent.state.meta.brokerRace = 'keep this newer edit';
+          const write = await brokerContext.request.put('/api/state', {
+            headers: { Origin: new URL(BASE).origin },
+            data: { state: concurrent.state, baseRevision: concurrent.revision, ownerId: brokerUserId }
+          });
+          assert.equal(write.status(), 200);
+        }
+        await route.continue();
+      });
       await brokerPage.reload({ waitUntil: 'load' });
       await brokerPage.waitForFunction(() => window.AV?.ready && AV.api.authenticated && AV.api.ready);
+      await brokerPage.unroute('**/api/state');
+      assert.equal(raced, true, 'the migration must encounter an actual revision conflict');
       const migrated = await readBrokerState();
+      assert.equal(migrated.state.meta.brokerRace, 'keep this newer edit');
       assert.equal(migrated.state.accounts[0].exchange, 'Inne', 'legacy broker correction must persist on login');
       assert.ok(migrated.revision > legacy.revision);
       await brokerPage.reload({ waitUntil: 'load' });
