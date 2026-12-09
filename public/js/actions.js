@@ -2715,17 +2715,28 @@
         return;
       }
       AV.state.accounts.push({
-        id: AV.uid('acc'), name, exchange: $('#accExchange').value, type: $('#accType').value,
+        id: AV.uid('acc'), name, exchange: $('#accExchange').value, brokerExplicit: true, type: $('#accType').value,
         currency: $('#accCurrency').value, start, sizeUnit, contractSize: sizeUnit === 'lots' ? contractSize : null,
         date: $('#accDate').value.trim() || AV.dateLabel(new Date()),
-        lev: $('#accLev').value.trim() || '1×', goal: $('#accGoal').value.trim(), balance: start, include: true, primary: false
+        lev: $('#accLev').value.trim() || '1×', goal: $('#accGoal').value.trim(), balance: start, include: true, primary: AV.state.accounts.length === 0
       });
       AV.saveNow(); $('#accForm').style.display = 'none';
       ['#accName', '#accStart', '#accDate', '#accLev', '#accGoal', '#accContractSize'].forEach((x) => $(x).value = '');
-      AV.setVal('#accSizeUnit', 'units'); AV.show('#accContractWrap', false);
+      AV.setVal('#accSizeUnit', 'units'); AV.setVal('#accExchange', 'Inne'); AV.show('#accContractWrap', false);
       AV.renderAccounts(); AV.renderSettings(); AV.renderDashboard(); AV.renderCalcPortfolios(); AV.toast('Konto dodane');
     });
     $('#accBody')?.addEventListener('change', (e) => {
+      const exchangeEl = e.target.closest('[data-acc-exchange]');
+      if (exchangeEl) {
+        const account = AV.state.accounts.find((row) => row.id === exchangeEl.dataset.accExchange);
+        if (!account || !exchangeEl.value) return;
+        account.exchange = exchangeEl.value;
+        account.brokerExplicit = true;
+        // A broker label is account metadata, never a rewrite of trade source.
+        AV.saveNow(); AV.renderAccounts(); AV.renderSettings(); AV.renderDashboard();
+        AV.toast('Giełda konta zapisana');
+        return;
+      }
       const startEl = e.target.closest('[data-acc-start]');
       const balEl = e.target.closest('[data-acc-balance]');
       const unitEl = e.target.closest('[data-acc-unit]');
@@ -2771,6 +2782,7 @@
         AV.confirm({ title: 'Usunąć konto?', text: 'Transakcje przypisane do tego konta zostaną w dzienniku, ale przestaną wchodzić do statystyk.', confirmLabel: 'Usuń', danger: true, onConfirm: () => {
           const deletedId = del.dataset.accDel;
           AV.state.accounts = AV.state.accounts.filter((a) => a.id !== deletedId);
+          if (AV.state.accounts.length && !AV.state.accounts.some((a) => a.primary)) AV.state.accounts[0].primary = true;
           AV.syncCalcAccountBalance(deletedId);
           AV.saveNow(); AV.renderAll(); AV.toast('Konto usunięte');
         } });

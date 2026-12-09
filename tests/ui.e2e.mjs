@@ -676,6 +676,176 @@ try {
   log('plan: zgodność rynku i kierunku bez arbitrażu', fresh.match && !fresh.wrongPair && !fresh.wrongDir && !fresh.draft && fresh.compactPair && !fresh.ambiguous, JSON.stringify(fresh));
   log('świeże konto: bez demo-seedu', fresh.joined === null && fresh.progress === 0 && fresh.sessions === 0 && fresh.bingx === false, JSON.stringify(fresh));
 
+  // A new or untouched legacy account must never imply a WEEX connection.
+  const brokerDefaults = await page.evaluate(() => {
+    const fresh = AV.buildEmpty();
+    const legacy = structuredClone(fresh);
+    legacy.accounts[0].exchange = 'WEEX';
+    const empty = AV.normalizeServer(legacy);
+    const historical = structuredClone(legacy);
+    historical.trades = [{ id: 'legacy-real-trade', account: 'Konto główne', source: 'WEEX' }];
+    const preserved = AV.normalizeServer(historical);
+    const explicit = structuredClone(legacy);
+    explicit.accounts[0].brokerExplicit = true;
+    const customized = structuredClone(legacy);
+    customized.accounts[0].sizeUnit = 'lots';
+    customized.accounts[0].contractSize = 100;
+    const trash = structuredClone(legacy);
+    trash.trash = [{ kind: 'trade', record: { account: 'Konto główne', source: 'WEEX' } }];
+    const prop = structuredClone(legacy);
+    prop.prop.challenges = [{ id: 'legacy-prop', account: 'Konto główne' }];
+    const demo = AV.normalizeServer(AV.buildDemo(), { isDemo: true });
+    const oldState = AV.state;
+    AV.state = fresh;
+    AV.renderAccounts();
+    const canRemovePrimary = !!document.querySelector('[data-acc-del="acc1"]');
+    AV.state = oldState;
+    AV.renderAccounts();
+    return {
+      fresh: fresh.accounts[0].exchange,
+      legacy: empty.accounts[0].exchange,
+      rawLegacy: legacy.accounts[0].exchange,
+      historical: preserved.accounts[0].exchange,
+      source: preserved.trades[0].source,
+      explicit: AV.normalizeServer(explicit).accounts[0].exchange,
+      customized: AV.normalizeServer(customized).accounts[0].exchange,
+      trash: AV.normalizeServer(trash).accounts[0].exchange,
+      prop: AV.normalizeServer(prop).accounts[0].exchange,
+      removed: AV.normalizeServer({ ...fresh, accounts: [] }).accounts.length,
+      idempotent: JSON.stringify(AV.normalizeServer(empty)) === JSON.stringify(empty),
+      demoPreserved: demo.accounts.some(a => a.exchange === 'WEEX'),
+      defaultSelect: document.querySelector('#accExchange')?.options[0]?.value,
+      canRemovePrimary
+    };
+  });
+  log('accounts: no phantom WEEX; historical attribution preserved; primary removable',
+    brokerDefaults.fresh === 'Inne' && brokerDefaults.legacy === 'Inne' && brokerDefaults.rawLegacy === 'WEEX'
+      && brokerDefaults.historical === 'WEEX' && brokerDefaults.source === 'WEEX'
+      && brokerDefaults.explicit === 'WEEX' && brokerDefaults.customized === 'WEEX' && brokerDefaults.trash === 'WEEX'
+      && brokerDefaults.prop === 'WEEX' && brokerDefaults.removed === 0 && brokerDefaults.idempotent
+      && brokerDefaults.demoPreserved && brokerDefaults.defaultSelect === 'Inne'
+      && brokerDefaults.canRemovePrimary, JSON.stringify(brokerDefaults));
+
+  // Real authenticated non-demo lifecycle on a disposable, separate CI identity.
+  if (process.env.GITHUB_ACTIONS === 'true' && /^http:\/\/(127\.0\.0\.1|localhost)(:|\/)/.test(BASE)) {
+    const brokerContext = await browser.newContext({ baseURL: BASE, serviceWorkers: 'block' });
+    const brokerPage = await brokerContext.newPage();
+    let brokerUserId;
+    let entitlementBackup;
+    const fixture = (script, payload) => execFileSync('php', [path.join(ROOT, script), String(brokerUserId)], {
+      env: { ...process.env, ALPHA_VAULT_CONFIG: process.env.ALPHA_VAULT_CONFIG || 'tests/config.test.json' },
+      input: JSON.stringify(payload), encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe']
+    }).trim();
+    const readBrokerState = async () => {
+      const response = await brokerContext.request.get('/api/state');
+      assert.equal(response.status(), 200);
+      const data = await response.json();
+      if (data.state !== null) assert.equal(data.userId, brokerUserId);
+      else assert.equal(data.revision, 0);
+      return data;
+    };
+    try {
+      const login = await brokerContext.request.post('/auth/demo', {
+        headers: { Origin: new URL(BASE).origin }, data: { remember: true }
+      });
+      assert.equal(login.status(), 200);
+      brokerUserId = (await login.json()).user.id;
+      const mainUserId = await page.evaluate(() => AV.currentUserId);
+      assert.notEqual(brokerUserId, mainUserId);
+      entitlementBackup = JSON.parse(fixture('academy-entitlement-fixture.php', { action: 'backup' }));
+      assert.equal(entitlementBackup.is_demo, 1);
+      fixture('academy-entitlement-fixture.php', { action: 'set', scenario: 'academy_only' });
+      const meResponse = await brokerContext.request.get('/api/me');
+      assert.equal(meResponse.status(), 200);
+      assert.equal((await meResponse.json()).user.isDemo, false);
+      assert.equal((await readBrokerState()).state, null);
+      await brokerPage.goto('/', { waitUntil: 'load' });
+      await brokerPage.waitForFunction(() => window.AV?.ready && AV.api.authenticated && AV.api.ready);
+      const newState = await readBrokerState();
+      assert.equal(newState.state.accounts[0].exchange, 'Inne');
+      assert.equal(newState.state.trades.length, 0);
+
+      const legacyState = structuredClone(newState.state);
+      legacyState.accounts[0].exchange = 'WEEX';
+      fixture('restore-api-fixture.php', { state: legacyState });
+      const legacy = await readBrokerState();
+      assert.equal(legacy.state.accounts[0].exchange, 'WEEX');
+      let raced = false;
+      await brokerPage.route('**/api/state', async route => {
+        if (!raced && route.request().method() === 'PUT') {
+          raced = true;
+          const concurrent = await readBrokerState();
+          concurrent.state.meta.brokerRace = 'keep this newer edit';
+          const write = await brokerContext.request.put('/api/state', {
+            headers: { Origin: new URL(BASE).origin },
+            data: { state: concurrent.state, baseRevision: concurrent.revision, ownerId: brokerUserId }
+          });
+          assert.equal(write.status(), 200);
+        }
+        await route.continue();
+      });
+      await brokerPage.reload({ waitUntil: 'load' });
+      await brokerPage.waitForFunction(() => window.AV?.ready && AV.api.authenticated && AV.api.ready);
+      await brokerPage.unroute('**/api/state');
+      assert.equal(raced, true, 'the migration must encounter an actual revision conflict');
+      const migrated = await readBrokerState();
+      assert.equal(migrated.state.meta.brokerRace, 'keep this newer edit');
+      assert.equal(migrated.state.accounts[0].exchange, 'Inne', 'legacy broker correction must persist on login');
+      assert.ok(migrated.revision > legacy.revision);
+      await brokerPage.reload({ waitUntil: 'load' });
+      await brokerPage.waitForFunction(() => window.AV?.ready && AV.api.authenticated && AV.api.ready);
+      const stable = await readBrokerState();
+      assert.equal(stable.state.accounts[0].exchange, 'Inne');
+      assert.equal(stable.revision, migrated.revision, 'migration must be idempotent on reload');
+
+      // Reproduce a cached legacy account with an authorized but unavailable
+      // state endpoint. Never seed demo data into a real user's offline view.
+      await brokerPage.evaluate(state => {
+        AV.safeSet(AV.stateKey(), JSON.stringify(state));
+      }, legacyState);
+      await brokerPage.route('**/api/state', route => route.abort('failed'));
+      await brokerPage.reload({ waitUntil: 'load' });
+      await brokerPage.waitForFunction(() => window.AV?.ready && AV.api.authenticated && !AV.api.online);
+      assert.equal(await brokerPage.evaluate(() => AV.state.accounts[0].exchange), 'Inne');
+      assert.equal(await brokerPage.evaluate(() => AV.state.trades.length), 0);
+      await brokerPage.unroute('**/api/state');
+      assert.equal((await readBrokerState()).state.accounts[0].exchange, 'Inne');
+      await brokerPage.reload({ waitUntil: 'load' });
+      await brokerPage.waitForFunction(() => window.AV?.ready && AV.api.authenticated && AV.api.online);
+
+      await brokerPage.click('.navg button[data-v="ust"]');
+      await brokerPage.selectOption('[data-acc-exchange="acc1"]', 'WEEX');
+      await brokerPage.waitForFunction(async () => {
+        const response = await fetch('/api/state', { cache: 'no-store' });
+        if (!response.ok) return false;
+        const data = await response.json();
+        return data.state?.accounts?.[0]?.exchange === 'WEEX' && data.state.accounts[0].brokerExplicit === true;
+      }, null, { timeout: 15000 });
+      await brokerPage.reload({ waitUntil: 'load' });
+      await brokerPage.waitForFunction(() => window.AV?.ready && AV.api.authenticated && AV.api.ready);
+      assert.equal((await readBrokerState()).state.accounts[0].exchange, 'WEEX', 'explicit selection must survive reload');
+      await brokerPage.click('.navg button[data-v="ust"]');
+      await brokerPage.click('[data-acc-del="acc1"]');
+      await brokerPage.waitForSelector('#gModal.on');
+      await brokerPage.click('#gConfirmOk');
+      await brokerPage.waitForFunction(async () => {
+        const response = await fetch('/api/state', { cache: 'no-store' });
+        if (!response.ok) return false;
+        const data = await response.json();
+        return data.state?.accounts?.length === 0;
+      }, null, { timeout: 15000 });
+      await brokerPage.reload({ waitUntil: 'load' });
+      await brokerPage.waitForFunction(() => window.AV?.ready && AV.api.authenticated && AV.api.ready);
+      assert.deepEqual((await readBrokerState()).state.accounts, [], 'deleted final account must not reappear');
+      assert.equal(await brokerPage.evaluate(() => AV.state.accounts.length), 0);
+      assert.equal(await page.evaluate(() => AV.currentUserId), mainUserId);
+      log('accounts E2E: new non-demo, legacy migration persisted, reload idempotency, explicit WEEX, final account deletion and isolation', true);
+    } finally {
+      await brokerContext.close();
+      if (brokerUserId && entitlementBackup) fixture('academy-entitlement-fixture.php', { action: 'restore', backup: entitlementBackup });
+    }
+  }
+
   // Mentor AI: integracje MCP
   await page.click('.navg button[data-v="mentor"]');
   await page.waitForSelector('.mcp-endpoint-card');
@@ -2475,6 +2645,23 @@ try {
     createdAccount.count === accountsBefore.count + 1 && createdAccount.balance === 1000 && createdAccount.start === 1000 && createdAccount.row,
     JSON.stringify(createdAccount));
 
+  // Correcting broker metadata does not require deleting the account.
+  await page.selectOption(`[data-acc-exchange="${createdAccount.id}"]`, 'BingX');
+  await page.waitForFunction(async (id) => {
+    const response = await fetch('/api/state', { cache: 'no-store' });
+    if (!response.ok) return false;
+    const data = await response.json();
+    return (data.state?.accounts || []).some(row => row.id === id && row.exchange === 'BingX');
+  }, createdAccount.id, { timeout: 15000 });
+  await page.selectOption(`[data-acc-exchange="${createdAccount.id}"]`, 'Inne');
+  await page.waitForFunction(async (id) => {
+    const response = await fetch('/api/state', { cache: 'no-store' });
+    if (!response.ok) return false;
+    const data = await response.json();
+    return (data.state?.accounts || []).some(row => row.id === id && row.exchange === 'Inne');
+  }, createdAccount.id, { timeout: 15000 });
+  log('konto: zmiana i odpięcie etykiety giełdy zapisane w API', true);
+
   await page.click('#addFlow');
   await page.waitForSelector('#flAcc', { timeout: 10000 });
   await page.selectOption('#flAcc', newAccountName);
@@ -2508,6 +2695,17 @@ try {
     const account = AV.state.accounts.find((row) => row.name === name);
     return Number(account?.balance) === 1000 && !AV.state.flows.some((row) => row.account === name);
   }, newAccountName, { timeout: 10000 });
+  // Exercise the previously forbidden primary-account deletion on a synthetic fixture.
+  await page.evaluate((id) => {
+    AV.state.accounts.forEach(row => { row.primary = row.id === id; });
+    AV.renderAccounts(); AV.saveNow();
+  }, createdAccount.id);
+  await page.waitForFunction(async (id) => {
+    const response = await fetch('/api/state', { cache: 'no-store' });
+    if (!response.ok) return false;
+    const data = await response.json();
+    return (data.state?.accounts || []).some(row => row.id === id && row.primary);
+  }, createdAccount.id, { timeout: 15000 });
   await page.evaluate((id) => document.querySelector(`[data-acc-del="${id}"]`)?.click(), createdAccount.id);
   await page.waitForSelector('#gModal.on', { timeout: 10000 });
   await page.click('#gConfirmOk');
@@ -2516,7 +2714,8 @@ try {
     const response = await fetch('/api/state', { cache: 'no-store' });
     if (!response.ok) return false;
     const data = await response.json();
-    return !(data.state?.accounts || []).some((row) => row.id === id);
+    const accounts = data.state?.accounts || [];
+    return !accounts.some((row) => row.id === id) && accounts.filter(row => row.primary).length === 1;
   }, createdAccount.id, { timeout: 15000 });
   const accountCleanup = await page.evaluate(({ count, id, name }) => ({
     count: AV.state.accounts.length,
