@@ -2715,7 +2715,7 @@
         return;
       }
       AV.state.accounts.push({
-        id: AV.uid('acc'), name, exchange: $('#accExchange').value, type: $('#accType').value,
+        id: AV.uid('acc'), name, exchange: $('#accExchange').value, brokerExplicit: true, type: $('#accType').value,
         currency: $('#accCurrency').value, start, sizeUnit, contractSize: sizeUnit === 'lots' ? contractSize : null,
         date: $('#accDate').value.trim() || AV.dateLabel(new Date()),
         lev: $('#accLev').value.trim() || '1×', goal: $('#accGoal').value.trim(), balance: start, include: true, primary: AV.state.accounts.length === 0
@@ -2731,6 +2731,7 @@
         const account = AV.state.accounts.find((row) => row.id === exchangeEl.dataset.accExchange);
         if (!account || !exchangeEl.value) return;
         account.exchange = exchangeEl.value;
+        account.brokerExplicit = true;
         // A broker label is account metadata, never a rewrite of trade source.
         AV.saveNow(); AV.renderAccounts(); AV.renderSettings(); AV.renderDashboard();
         AV.toast('Giełda konta zapisana');
