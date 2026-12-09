@@ -676,6 +676,38 @@ try {
   log('plan: zgodność rynku i kierunku bez arbitrażu', fresh.match && !fresh.wrongPair && !fresh.wrongDir && !fresh.draft && fresh.compactPair && !fresh.ambiguous, JSON.stringify(fresh));
   log('świeże konto: bez demo-seedu', fresh.joined === null && fresh.progress === 0 && fresh.sessions === 0 && fresh.bingx === false, JSON.stringify(fresh));
 
+  // A new or untouched legacy account must never imply a WEEX connection.
+  const brokerDefaults = await page.evaluate(() => {
+    const fresh = AV.buildEmpty();
+    const legacy = structuredClone(fresh);
+    legacy.accounts[0].exchange = 'WEEX';
+    const empty = AV.normalizeServer(legacy);
+    const historical = structuredClone(legacy);
+    historical.trades = [{ id: 'legacy-real-trade', account: 'Konto główne', source: 'WEEX' }];
+    const preserved = AV.normalizeServer(historical);
+    const demo = AV.normalizeServer(AV.buildDemo(), { isDemo: true });
+    const oldState = AV.state;
+    AV.state = fresh;
+    AV.renderAccounts();
+    const canRemovePrimary = !!document.querySelector('[data-acc-del="acc1"]');
+    AV.state = oldState;
+    AV.renderAccounts();
+    return {
+      fresh: fresh.accounts[0].exchange,
+      legacy: empty.accounts[0].exchange,
+      historical: preserved.accounts[0].exchange,
+      source: preserved.trades[0].source,
+      demoPreserved: demo.accounts.some(a => a.exchange === 'WEEX'),
+      defaultSelect: document.querySelector('#accExchange')?.options[0]?.value,
+      canRemovePrimary
+    };
+  });
+  log('accounts: no phantom WEEX; historical attribution preserved; primary removable',
+    brokerDefaults.fresh === 'Inne' && brokerDefaults.legacy === 'Inne'
+      && brokerDefaults.historical === 'WEEX' && brokerDefaults.source === 'WEEX'
+      && brokerDefaults.demoPreserved && brokerDefaults.defaultSelect === 'Inne'
+      && brokerDefaults.canRemovePrimary, JSON.stringify(brokerDefaults));
+
   // Mentor AI: integracje MCP
   await page.click('.navg button[data-v="mentor"]');
   await page.waitForSelector('.mcp-endpoint-card');
