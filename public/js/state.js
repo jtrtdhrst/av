@@ -285,13 +285,13 @@
     const raw = AV.safeGet(key);
     if (raw) {
       try {
-        AV.state = AV.normalize(JSON.parse(raw));
+        AV.state = AV.normalizeServer(JSON.parse(raw), { isDemo: !!AV.api.me?.isDemo });
         return AV.state;
       } catch (e) {
         console.warn('Nie udało się odczytać stanu, tworzę nowy.', e);
       }
     }
-    AV.state = AV.safeGet(AV.wipedKey()) ? AV.buildEmpty() : AV.normalize(AV.buildDemo());
+    AV.state = AV.safeGet(AV.wipedKey()) || !AV.api.me?.isDemo ? AV.buildEmpty() : AV.normalize(AV.buildDemo());
     AV.saveNow();
     return AV.state;
   };
@@ -351,15 +351,17 @@
     if (s.meta.streakBase === 12) s.meta.streakBase = 0;
     if (Array.isArray(s.meta.sessions) && s.meta.sessions.some((x) => x && x.device === 'MacBook · Chrome')) s.meta.sessions = [];
     const c = s.settings && s.settings.connections;
+    const hadWeexConnection = !!(c?.weex?.connected || c?.weex?.id);
     if (c) { delete c.weex; }
     // Legacy empty accounts were generated with WEEX without user consent.
     // Preserve accounts with financial activity and all historical trade attribution.
     for (const account of s.accounts || []) {
-      if (account.id !== 'acc1' || account.name !== 'Konto główne' || account.exchange !== 'WEEX') continue;
+      if (hadWeexConnection || !account || account.id !== 'acc1' || account.name !== 'Konto główne' || account.exchange !== 'WEEX' || account.brokerExplicit === true) continue;
       const referencesAccount = (row) => row && (row.account === account.name || row.account === account.id || row.accountId === account.id);
       if (Number(account.start) === 0 && Number(account.balance) === 0 && !account.goal &&
           !(s.trades || []).some(referencesAccount) && !(s.flows || []).some(referencesAccount) &&
-          !(s.trash || []).some(referencesAccount)) {
+          !(s.trash || []).some(row => referencesAccount(row) || referencesAccount(row?.record)) &&
+          !(s.prop?.challenges || []).some(referencesAccount)) {
         account.exchange = 'Inne';
       }
     }
@@ -656,6 +658,9 @@
         AV.state = AV.normalizeServer(me.user?.isDemo ? AV.buildDemo() : AV.buildEmpty(), { isDemo: !!me.user?.isDemo });
         AV.api.revision = 0;
       }
+      const brokerMigrated = hadState && !me.user?.isDemo && Array.isArray(payload.state.accounts)
+        && payload.state.accounts.some(before => before?.exchange === 'WEEX'
+          && AV.state.accounts.some(after => after?.id === before.id && after.exchange === 'Inne'));
       AV.applyServerUser(me.user);
       await AV.loadConnections();
       await AV.loadEvents();
@@ -664,7 +669,7 @@
       // A clean local baseline is set only after every startup projection.
       AV._lastHydratedStateJSON = JSON.stringify(AV.state);
       AV.api.ready = true;
-      if (!hadState || taxMigrated || AV.state.subscription.expired !== !!me.user?.subscription?.expired) {
+      if (!hadState || taxMigrated || brokerMigrated || AV.state.subscription.expired !== !!me.user?.subscription?.expired) {
         await AV.pushStateImmediate();
       }
       return { authenticated: true, me };
