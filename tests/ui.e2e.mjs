@@ -704,6 +704,7 @@ try {
     return {
       fresh: fresh.accounts[0].exchange,
       legacy: empty.accounts[0].exchange,
+      rawLegacy: legacy.accounts[0].exchange,
       historical: preserved.accounts[0].exchange,
       source: preserved.trades[0].source,
       explicit: AV.normalizeServer(explicit).accounts[0].exchange,
@@ -718,7 +719,7 @@ try {
     };
   });
   log('accounts: no phantom WEEX; historical attribution preserved; primary removable',
-    brokerDefaults.fresh === 'Inne' && brokerDefaults.legacy === 'Inne'
+    brokerDefaults.fresh === 'Inne' && brokerDefaults.legacy === 'Inne' && brokerDefaults.rawLegacy === 'WEEX'
       && brokerDefaults.historical === 'WEEX' && brokerDefaults.source === 'WEEX'
       && brokerDefaults.explicit === 'WEEX' && brokerDefaults.customized === 'WEEX' && brokerDefaults.trash === 'WEEX'
       && brokerDefaults.prop === 'WEEX' && brokerDefaults.removed === 0 && brokerDefaults.idempotent
@@ -739,7 +740,8 @@ try {
       const response = await brokerContext.request.get('/api/state');
       assert.equal(response.status(), 200);
       const data = await response.json();
-      assert.equal(data.userId, brokerUserId);
+      if (data.state !== null) assert.equal(data.userId, brokerUserId);
+      else assert.equal(data.revision, 0);
       return data;
     };
     try {
