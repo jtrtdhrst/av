@@ -28,7 +28,19 @@ final class OKXProvider extends AbstractProvider
             'passphrase' => trim((string) $input['passphrase']),
         ];
 
+        // OKX returns 50119 for otherwise valid keys sent to the wrong regional domain.
+        // Discover the region only on that code, and persist it for later sync calls.
+        $credentials['region'] = 'global';
         $res = $this->signedGet('/api/v5/account/config', $credentials, []);
+        if ((string) ($res['code'] ?? '') === '50119') {
+            foreach (['eea', 'us'] as $region) {
+                $credentials['region'] = $region;
+                $res = $this->signedGet('/api/v5/account/config', $credentials, []);
+                if ((string) ($res['code'] ?? '') !== '50119') {
+                    break;
+                }
+            }
+        }
         $this->assertOk($res, 'Nie można zweryfikować klucza OKX.');
         $data = $res['data'][0] ?? [];
         $perm = strtolower((string) ($data['perm'] ?? ''));
@@ -355,7 +367,14 @@ final class OKXProvider extends AbstractProvider
             'Content-Type' => 'application/json',
         ];
         for ($attempt = 0; $attempt < 3; $attempt++) {
-            $res = $this->requestRaw('GET', $this->base('okx', 'https://www.okx.com') . $requestPath, $headers);
+            $region = (string) ($credentials['region'] ?? 'global');
+            $base = match ($region) {
+                'global' => $this->base('okx', 'https://www.okx.com'),
+                'eea' => $this->base('okx_eea', 'https://eea.okx.com'),
+                'us' => $this->base('okx_us', 'https://us.okx.com'),
+                default => throw new IntegrationException('invalid_region', 'Nieobsługiwany region API OKX.', 422),
+            };
+            $res = $this->requestRaw('GET', $base . $requestPath, $headers);
             $retryable = $res['status'] === 429 || (string) ($res['json']['code'] ?? '') === '50011';
             if ($retryable) {
                 if ($attempt === 2) {
@@ -376,6 +395,20 @@ final class OKXProvider extends AbstractProvider
     private function assertOk(array $res, string $message): void
     {
         $code = (string) ($res['code'] ?? '');
+        if ($code === '50119') {
+            throw new IntegrationException(
+                'okx_region_not_found',
+                'OKX nie rozpoznaje klucza w regionach Global, EEA ani USA (50119). Sprawdź region konta i poprawność API Key.',
+                422
+            );
+        }
+        if ($code === '50110') {
+            throw new IntegrationException(
+                'okx_key_type_incompatible',
+                'OKX odrzuca ten typ klucza przy połączeniu z aplikacją zewnętrzną (50110). Sprawdź typ klucza w OKX.',
+                422
+            );
+        }
         if ($code !== '0') {
             $msg = (string) ($res['msg'] ?? '');
             $this->providerError($message . ($msg !== '' ? ' ' . substr($msg, 0, 160) : ''));

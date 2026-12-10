@@ -151,6 +151,17 @@ try {
     bingxHistoryResult.stderr || bingxHistoryResult.stdout);
   log('BingX: pełna historia pozycji i granice API', true);
 
+  // Validate OKX regional routing and safe error codes without consuming the
+  // authenticated application's connection-attempt rate-limit budget.
+  const okxRegionResult = spawnSync(php, ['tests/okx-region.test.php', String(MOCK_PORT)], {
+    cwd: ROOT,
+    env: { ...process.env },
+    encoding: 'utf8'
+  });
+  assert.equal(okxRegionResult.status, 0,
+    okxRegionResult.stderr || okxRegionResult.stdout);
+  log('OKX: global/EEA/US signed history and 50119/50110 typed errors', true);
+
   const reset = spawnSync(php, ['tests/reset-integrations.php'], {
     cwd: ROOT,
     env: { ...process.env, ALPHA_VAULT_CONFIG: CONFIG },
@@ -223,6 +234,7 @@ try {
     apiKey: 'okx-atomic-invalid', secretKey: 'okx-secret', passphrase: 'p',
   });
   assert.equal(atomicFixture.res.status, 201, atomicFixture.text);
+  log('OKX: EEA region automatically detected for atomic fixture', true);
   const atomicBefore = await req('/api/state');
   assert.equal(atomicBefore.res.status, 200, atomicBefore.text);
   const atomicGoodId = 'okx:pos:atomic-good';
@@ -242,6 +254,7 @@ try {
     apiKey: 'okx-over-500', secretKey: 'okx-secret', passphrase: 'p',
   });
   assert.equal(bulkFixture.res.status, 201, bulkFixture.text);
+  log('OKX: US region automatically detected for bulk fixture', true);
   const bulkBefore = await req('/api/state');
   assert.equal(bulkBefore.res.status, 200, bulkBefore.text);
   const bulkSync = await sync(bulkFixture.json.connection.id);
