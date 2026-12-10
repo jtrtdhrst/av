@@ -192,6 +192,8 @@ final class Config
         $metaApiToken = (string) $env('METAAPI_TOKEN', '');
         $integrationBases = [
             'okx' => rtrim((string) $env('OKX_BASE', 'https://www.okx.com'), '/'),
+            'okx_eea' => rtrim((string) $env('OKX_EEA_BASE', 'https://eea.okx.com'), '/'),
+            'okx_us' => rtrim((string) $env('OKX_US_BASE', 'https://us.okx.com'), '/'),
             'bingx' => rtrim((string) $env('BINGX_BASE', 'https://open-api.bingx.com'), '/'),
             'weex_spot' => rtrim((string) $env('WEEX_SPOT_BASE', 'https://api-spot.weex.com'), '/'),
             'weex_futures' => rtrim((string) $env('WEEX_FUTURES_BASE', 'https://api-contract.weex.com'), '/'),
