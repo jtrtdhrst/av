@@ -219,6 +219,35 @@ try {
   assert.equal(okxDedupe.json.result.skipped, 2);
   log('OKX: 90-day backfill windows, daily overlap and deduplication', true, '0 nowych');
 
+  // A 50119 response can mean this key belongs to a different OKX region.
+  for (const [region, apiKey] of [
+    ['EEA', 'okx-regional-eea'],
+    ['US', 'okx-regional-us'],
+  ]) {
+    const regional = await connect('okx', { apiKey, secretKey: 'okx-secret', passphrase: 'p' });
+    assert.equal(regional.res.status, 201, regional.text);
+    assert.equal(regional.json.connection.status, 'connected');
+    assert.equal(regional.json.connection.permissions, 'read-only');
+    assert.ok(!regional.text.includes('okx-secret'));
+    const synced = await sync(regional.json.connection.id);
+    assert.equal(synced.res.status, 200, synced.text);
+    log('OKX: automatic ' + region + ' discovery and persisted sync endpoint', true);
+  }
+  const missingRegion = await connect('okx', {
+    apiKey: 'okx-regional-missing', secretKey: 'okx-secret', passphrase: 'p',
+  });
+  assert.equal(missingRegion.res.status, 422, missingRegion.text);
+  assert.equal(missingRegion.json.error, 'okx_region_not_found');
+  assert.ok(!missingRegion.text.includes('okx-secret'));
+  log('OKX: 50119 on all regions is a typed safe error', true);
+
+  const incompatibleKey = await connect('okx', {
+    apiKey: 'okx-key-incompatible', secretKey: 'okx-secret', passphrase: 'p',
+  });
+  assert.equal(incompatibleKey.res.status, 422, incompatibleKey.text);
+  assert.equal(incompatibleKey.json.error, 'okx_key_type_incompatible');
+  log('OKX: 50110 produces an actionable key-type error', true);
+
   const atomicFixture = await connect('okx', {
     apiKey: 'okx-atomic-invalid', secretKey: 'okx-secret', passphrase: 'p',
   });
@@ -558,15 +587,15 @@ try {
   // ---------- podsumowanie ----------
   const list = await req('/api/connections');
   assert.equal(list.res.status, 200);
-  // All 16 successful OKX scenarios remain isolated by accountRef.
+  // All 18 successful OKX scenarios remain isolated by accountRef.
   // WEEX test keys have the same provider/accountRef and replace each other;
   // the MetaTrader API account and EA pairing remain two separate records.
-  assert.equal(list.json.connections.length, 21, '16 OKX + 2 BingX (including rejected-history fixture) + WEEX + 2 MT5');
+  assert.equal(list.json.connections.length, 23, '18 OKX + 2 BingX (including rejected-history fixture) + WEEX + 2 MT5');
   const counts = list.json.connections.reduce((acc, connection) => {
     acc[connection.provider] = (acc[connection.provider] || 0) + 1;
     return acc;
   }, {});
-  assert.deepEqual(counts, { okx: 16, bingx: 2, weex: 1, mt5: 2 });
+  assert.deepEqual(counts, { okx: 18, bingx: 2, weex: 1, mt5: 2 });
   assert.ok(!/okx-secret|weex-secret|bingx-secret|investorMode|"password"/.test(list.text), 'wyciek sekretów w API');
   const okxConn = list.json.connections.find((c) => c.provider === 'okx');
   assert.ok(okxConn && okxConn.keyMask.includes('••••'));
