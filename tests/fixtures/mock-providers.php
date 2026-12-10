@@ -75,8 +75,8 @@ if (preg_match('#^/okx(?:-eea|-us)?/#', $path)) {
     }
     $apiKey = headerValue('OK-ACCESS-KEY');
     $requiredRegion = match ($apiKey) {
-        'okx-regional-eea' => 'eea',
-        'okx-regional-us' => 'us',
+        'okx-regional-eea', 'okx-atomic-invalid' => 'eea',
+        'okx-regional-us', 'okx-over-500' => 'us',
         'okx-regional-missing' => 'missing',
         default => $okxRegion,
     };
