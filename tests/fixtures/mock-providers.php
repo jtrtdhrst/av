@@ -36,7 +36,7 @@ function okxSignValid(string $secret): bool
         return false;
     }
     $requestPath = (string) ($_SERVER['REQUEST_URI'] ?? '');
-    $requestPath = preg_replace('#^/okx#', '', $requestPath) ?? $requestPath;
+    $requestPath = preg_replace('#^/okx(?:-eea|-us)?#', '', $requestPath) ?? $requestPath;
     $prehash = $timestamp . 'GET' . $requestPath;
     return hash_equals(base64_encode(hash_hmac('sha256', $prehash, $secret, true)), $sign);
 }
@@ -66,11 +66,26 @@ function bingxSignValid(string $secret): bool
 }
 
 // ---------- OKX ----------
-if (str_starts_with($path, '/okx/')) {
+if (preg_match('#^/okx(?:-eea|-us)?/#', $path)) {
+    $okxRegion = str_starts_with($path, '/okx-eea/') ? 'eea'
+        : (str_starts_with($path, '/okx-us/') ? 'us' : 'global');
+    $path = preg_replace('#^/okx(?:-eea|-us)?/#', '/okx/', $path) ?? $path;
     if (!okxSignValid('okx-secret')) {
         out(['code' => '50113', 'msg' => 'Invalid Sign', 'data' => []], 401);
     }
     $apiKey = headerValue('OK-ACCESS-KEY');
+    $requiredRegion = match ($apiKey) {
+        'okx-regional-eea' => 'eea',
+        'okx-regional-us' => 'us',
+        'okx-regional-missing' => 'missing',
+        default => $okxRegion,
+    };
+    if ($requiredRegion !== $okxRegion) {
+        out(['code' => '50119', 'msg' => 'API key does not exist on this domain', 'data' => []], 401);
+    }
+    if ($apiKey === 'okx-key-incompatible') {
+        out(['code' => '50110', 'msg' => 'API key type not supported', 'data' => []], 401);
+    }
     if ($path === '/okx/api/v5/account/config') {
         $perm = match ($apiKey) {
             'okx-trade' => 'read_only,trade',
@@ -80,6 +95,8 @@ if (str_starts_with($path, '/okx/')) {
         };
         out(['code' => '0', 'msg' => '', 'data' => [[
             'uid' => match ($apiKey) {
+                'okx-regional-eea' => 'okx-uid-regional-eea',
+                'okx-regional-us' => 'okx-uid-regional-us',
                 'okx-atomic-invalid' => 'okx-uid-atomic',
                 'okx-over-500' => 'okx-uid-over-500',
                 'okx-over-page-limit' => 'okx-uid-over-page-limit',
