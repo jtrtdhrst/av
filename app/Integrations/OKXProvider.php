@@ -405,7 +405,7 @@ final class OKXProvider extends AbstractProvider
         if ($code === '50110') {
             throw new IntegrationException(
                 'okx_key_type_incompatible',
-                'OKX odrzuca ten typ klucza przy połączeniu z aplikacją zewnętrzną (50110). Sprawdź typ klucza w OKX.',
+                'OKX odrzucił połączenie (50110). Sprawdź listę dozwolonych adresów IP klucza API i zgodność typu klucza z aplikacją zewnętrzną. Pozostaw tylko uprawnienie Odczyt.',
                 422
             );
         }
