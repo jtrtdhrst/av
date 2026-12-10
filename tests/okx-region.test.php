@@ -51,6 +51,10 @@ foreach ([
         if (str_contains($error->getMessage(), 'okx-secret')) {
             throw new RuntimeException('OKX error leaked secret');
         }
+        if ($expectedCode === 'okx_key_type_incompatible'
+            && (!str_contains($error->getMessage(), 'IP') || !str_contains($error->getMessage(), 'Odczyt'))) {
+            throw new RuntimeException('OKX 50110 must explain IP allowlist and preserve read-only guidance');
+        }
         echo 'PASS OKX typed safe error ' . $expectedCode . PHP_EOL;
         continue;
     }
