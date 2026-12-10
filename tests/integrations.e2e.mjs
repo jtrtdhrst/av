@@ -151,6 +151,17 @@ try {
     bingxHistoryResult.stderr || bingxHistoryResult.stdout);
   log('BingX: pełna historia pozycji i granice API', true);
 
+  // Validate OKX regional routing and safe error codes without consuming the
+  // authenticated application's connection-attempt rate-limit budget.
+  const okxRegionResult = spawnSync(php, ['tests/okx-region.test.php', String(MOCK_PORT)], {
+    cwd: ROOT,
+    env: { ...process.env },
+    encoding: 'utf8'
+  });
+  assert.equal(okxRegionResult.status, 0,
+    okxRegionResult.stderr || okxRegionResult.stdout);
+  log('OKX: global/EEA/US signed history and 50119/50110 typed errors', true);
+
   const reset = spawnSync(php, ['tests/reset-integrations.php'], {
     cwd: ROOT,
     env: { ...process.env, ALPHA_VAULT_CONFIG: CONFIG },
